@@ -15,6 +15,7 @@ use App\Models\PettyCashRequest;
 use App\Models\Setting;
 use App\Models\User;
 use App\Notifications\PettyCashNotification;
+use App\Services\AttHubService;
 use App\Services\LateWorkMailService;
 use App\Traits\LogsActivity;
 use Carbon\Carbon;
@@ -266,9 +267,18 @@ class LateWorkController extends Controller
             ->unique('id')
             ->values();
         $attendanceMap = AttendanceLog::mapForRequests($allDisplayedRequests);
+
+        // Automatically fetch any missing dates from AttHub API (throttled per date window)
+        $attHub = app(AttHubService::class);
+        if ($attHub->syncMissingForRequests($allDisplayedRequests, $attendanceMap)) {
+            $attendanceMap = AttendanceLog::mapForRequests($allDisplayedRequests);
+        }
+
         foreach ($allDisplayedRequests as $req) {
             $req->setAttendanceLog($attendanceMap[$req->id] ?? null);
         }
+
+        $attHubConfigured = $attHub->isConfigured();
 
         return view('late-work.index', compact(
             'user',
@@ -303,7 +313,8 @@ class LateWorkController extends Controller
             'filterDept',
             'filterStatus',
             'filterType',
-            'allUsers'
+            'allUsers',
+            'attHubConfigured'
         ));
     }
 
@@ -1677,5 +1688,43 @@ class LateWorkController extends Controller
             'holidayTypes' => HolidayType::getAllTypes(),
             'holidaysMap' => Holiday::getHolidaysMap(),
         ]);
+    }
+
+    /**
+     * Manually sync employees and attendance punches from AttHub API.
+     */
+    public function syncAttendance(Request $request, AttHubService $attHub)
+    {
+        $user = auth()->user();
+        if (!$user->canViewLateWorkLog() && $user->role !== 'HOD' && !$user->isManagement() && !$user->hasAdminPrivileges()) {
+            abort(403, 'Unauthorized');
+        }
+
+        if (!$attHub->isConfigured()) {
+            return redirect()->back()->with('error', 'AttHub API token is not configured. Please add it in Settings → Webhook.');
+        }
+
+        $empResult = $attHub->syncEmployees();
+
+        $month = trim((string) $request->input('month', ''));
+        if ($month !== '' && preg_match('/^\d{4}-\d{2}$/', $month)) {
+            $fromDate = Carbon::createFromFormat('Y-m', $month)->startOfMonth()->format('Y-m-d');
+            $toDate = Carbon::createFromFormat('Y-m', $month)->endOfMonth()->format('Y-m-d');
+        } else {
+            $fromDate = now()->subDays(30)->format('Y-m-d');
+            $toDate = now()->format('Y-m-d');
+        }
+
+        $attResult = $attHub->syncAttendance($fromDate, $toDate);
+
+        if (!$attResult['success']) {
+            return redirect()->back()->with('error', 'Attendance sync failed: ' . $attResult['message']);
+        }
+
+        $tab = $request->input('tab', 'log');
+        return redirect()->route('late-work.index', array_filter([
+            'tab' => $tab,
+            'month' => $month ?: null,
+        ]))->with('success', $attResult['message'] . ($empResult['linked_users'] > 0 ? " ({$empResult['linked_users']} employee ID(s) mapped.)" : ''));
     }
 }

@@ -1350,9 +1350,21 @@
     <!-- TAB 3: APPROVALS -->
     @if($canApproveAny)
     <section x-show="activeTab === 'approve'" x-cloak class="space-y-5">
-        <div>
-            <h2 class="text-lg font-bold text-[#1A1E2C] lw-title">Pending Approvals</h2>
-            <p class="text-xs text-[#5D6375]">Review requests submitted by your team members for late work and weekend shifts.</p>
+        <div class="flex flex-col sm:flex-row sm:items-center justify-between gap-3">
+            <div>
+                <h2 class="text-lg font-bold text-[#1A1E2C] lw-title">Pending Approvals</h2>
+                <p class="text-xs text-[#5D6375]">Review requests submitted by your team members for late work and weekend shifts.</p>
+            </div>
+            @if(!empty($attHubConfigured))
+                <form action="{{ route('late-work.sync-attendance') }}" method="POST" class="inline">
+                    @csrf
+                    <input type="hidden" name="tab" value="approve">
+                    <button type="submit"
+                            class="bg-white border border-[#D9DCE5] hover:border-[#B86A00] text-[#1A1E2C] font-semibold text-xs py-2 px-3 rounded-lg transition flex items-center gap-1.5 shadow-sm cursor-pointer">
+                        <i class="fas fa-sync-alt text-[#B86A00]"></i> Sync Attendance
+                    </button>
+                </form>
+            @endif
         </div>
 
         @if($pendingApprovals->isEmpty())
@@ -1603,6 +1615,17 @@
                     </p>
                 </div>
                 <div class="flex items-center gap-2">
+                    @if(!empty($attHubConfigured))
+                        <form action="{{ route('late-work.sync-attendance') }}" method="POST" class="inline">
+                            @csrf
+                            <input type="hidden" name="tab" value="team">
+                            <input type="hidden" name="month" value="{{ $teamMonth }}">
+                            <button type="submit"
+                                    class="bg-white border border-[#D9DCE5] hover:border-[#B86A00] text-[#1A1E2C] font-semibold text-xs py-1.5 px-3 rounded-lg transition flex items-center gap-1.5 shadow-xs cursor-pointer">
+                                <i class="fas fa-sync-alt text-[#B86A00]"></i> Sync Attendance
+                            </button>
+                        </form>
+                    @endif
                     <span class="text-xs text-[#5D6375] bg-[#F4F5F8] px-3 py-1.5 rounded-lg border border-[#D9DCE5]">
                         <i class="fas fa-user-shield text-[#B86A00] mr-1"></i> HOD: <strong>{{ $user->name }}</strong>
                     </span>
@@ -1912,6 +1935,24 @@
                     </a>
                 </div>
             </form>
+
+            @if(!empty($attHubConfigured))
+                <div class="flex flex-wrap items-center justify-between gap-2 pt-2 border-t border-[#D9DCE5]/70">
+                    <span class="text-[11px] text-[#5D6375]">
+                        <i class="fas fa-fingerprint text-[#B86A00] mr-1"></i>
+                        Attendance verification syncs from AttHub &amp; webhook punches.
+                    </span>
+                    <form action="{{ route('late-work.sync-attendance') }}" method="POST" class="inline">
+                        @csrf
+                        <input type="hidden" name="tab" value="log">
+                        <input type="hidden" name="month" value="{{ $filterMonth }}">
+                        <button type="submit"
+                                class="bg-white border border-[#D9DCE5] hover:border-[#B86A00] text-[#1A1E2C] font-semibold text-xs py-1.5 px-3 rounded-lg transition flex items-center gap-1.5 shadow-xs cursor-pointer">
+                            <i class="fas fa-sync-alt text-[#B86A00]"></i> Sync AttHub ({{ $filterMonth ?: 'Last 30d' }})
+                        </button>
+                    </form>
+                </div>
+            @endif
 
             <!-- Metrics / Counters Bar -->
             <div class="pt-3 border-t border-[#D9DCE5] grid grid-cols-2 sm:grid-cols-3 md:grid-cols-6 gap-3">

@@ -1048,10 +1048,14 @@ class SettingController extends Controller
         $request->validate([
             'workflow_webhook_url' => 'nullable|url|max:500',
             'workflow_webhook_secret' => 'nullable|string|max:255',
+            'atthub_base_url' => 'nullable|url|max:500',
+            'atthub_api_token' => 'nullable|string|max:255',
         ]);
 
         Setting::set('workflow_webhook_url', $request->input('workflow_webhook_url'), 'integrations');
         Setting::set('workflow_webhook_secret', $request->input('workflow_webhook_secret'), 'integrations');
+        Setting::set('atthub_base_url', $request->input('atthub_base_url'), 'integrations');
+        Setting::set('atthub_api_token', $request->input('atthub_api_token'), 'integrations');
 
         return redirect()->route('settings.index', ['section' => 'webhook'])
             ->with('success', 'Workflow webhook settings updated successfully.')

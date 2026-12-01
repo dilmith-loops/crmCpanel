@@ -2106,6 +2106,38 @@
                                     </p>
                                 </div>
 
+                                <div class="pt-4 border-t border-gray-100 space-y-4">
+                                    <div>
+                                        <h5 class="text-sm font-bold text-gray-800 flex items-center gap-1.5">
+                                            <i class="fas fa-fingerprint text-brand-purple"></i>
+                                            <span>Attendance Hub (AttHub) API Integration</span>
+                                        </h5>
+                                        <p class="text-xs text-gray-500 mt-0.5">
+                                            Used to fetch employees and attendance clock-in/clock-out records for Late &amp; Weekend Work verification alongside the incoming webhook (<code>{{ url('api/attendance-webhook') }}</code>).
+                                        </p>
+                                    </div>
+
+                                    <div>
+                                        <label class="block text-xs font-bold text-gray-700 uppercase tracking-wider mb-1">
+                                            AttHub API Base URL
+                                        </label>
+                                        <input type="url" name="atthub_base_url"
+                                            value="{{ old('atthub_base_url', \App\Models\Setting::get('atthub_base_url') ?: config('services.atthub.base_url')) }}"
+                                            placeholder="https://uat.loopsintegrated.co/atthub/api"
+                                            class="w-full px-3.5 py-2.5 border border-gray-300 rounded-lg text-sm focus:ring-brand-purple focus:border-brand-purple">
+                                    </div>
+
+                                    <div>
+                                        <label class="block text-xs font-bold text-gray-700 uppercase tracking-wider mb-1">
+                                            AttHub API Bearer Token
+                                        </label>
+                                        <input type="text" name="atthub_api_token"
+                                            value="{{ old('atthub_api_token', \App\Models\Setting::get('atthub_api_token') ?: config('services.atthub.token')) }}"
+                                            placeholder="zk_..."
+                                            class="w-full px-3.5 py-2.5 border border-gray-300 rounded-lg text-sm font-mono focus:ring-brand-purple focus:border-brand-purple">
+                                    </div>
+                                </div>
+
                                 <div class="pt-2 flex justify-between items-center">
                                     <button type="submit" 
                                         class="px-5 py-2.5 bg-brand-purple text-white text-sm font-bold rounded-lg hover:opacity-90 transition-all shadow-sm">

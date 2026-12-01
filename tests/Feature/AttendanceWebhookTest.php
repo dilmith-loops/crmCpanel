@@ -5,8 +5,10 @@ namespace Tests\Feature;
 use App\Models\AttendanceLog;
 use App\Models\Department;
 use App\Models\LateWorkRequest;
+use App\Models\Setting;
 use App\Models\User;
 use Illuminate\Foundation\Testing\RefreshDatabase;
+use Illuminate\Support\Facades\Http;
 use Tests\TestCase;
 
 class AttendanceWebhookTest extends TestCase
@@ -391,5 +393,161 @@ class AttendanceWebhookTest extends TestCase
             ->assertStatus(200)
             ->assertSee('Employee Number')
             ->assertSee('000315');
+    }
+
+    public function test_atthub_raw_punch_webhook_aggregates_in_and_out_punches(): void
+    {
+        $dept = Department::firstOrCreate(
+            ['name' => 'Tech'],
+            ['group' => 'SBU', 'status' => 'active']
+        );
+
+        $staff = User::factory()->create([
+            'name' => 'Sahan Perera',
+            'email' => 'sahan@test.com',
+            'role' => 'Staff',
+            'department' => 'Tech',
+            'employee_number' => '132',
+        ]);
+
+        $req = LateWorkRequest::create([
+            'reference_number' => 'LW-2026-0100',
+            'user_id' => $staff->id,
+            'department_id' => $dept->id,
+            'department_name' => $dept->name,
+            'type' => 'late',
+            'date' => '2026-11-05',
+            'job_number' => 'JOB-500',
+            'finish_time' => '22:00',
+            'status' => 'pending',
+        ]);
+
+        // Raw CHECK IN punch arrives via webhook
+        $this->postJson('/api/attendance-webhook', [
+            'event' => 'punch.received',
+            'webhook_id' => 5,
+            'data' => [
+                [
+                    'id' => 619,
+                    'user_id' => '132',
+                    'employee_name' => 'Sahan',
+                    'punch_state' => 'CHECK IN',
+                    'verify_type' => 'Fingerprint',
+                    'punch_time' => '2026-11-05 08:58:17',
+                ],
+            ],
+        ])->assertStatus(200)->assertJson(['processed' => 1, 'matched_users' => 1]);
+
+        // Raw CHECK OUT punch arrives later via webhook
+        $this->postJson('/api/attendance-webhook', [
+            'event' => 'punch.received',
+            'webhook_id' => 5,
+            'data' => [
+                [
+                    'id' => 620,
+                    'user_id' => '132',
+                    'employee_name' => 'Sahan',
+                    'punch_state' => 'CHECK OUT',
+                    'verify_type' => 'Fingerprint',
+                    'punch_time' => '2026-11-05 23:17:38',
+                ],
+            ],
+        ])->assertStatus(200)->assertJson(['processed' => 1, 'matched_users' => 1]);
+
+        $this->assertDatabaseHas('attendance_logs', [
+            'attendance_user_id' => '132',
+            'attendance_date' => '2026-11-05',
+            'clock_in' => '08:58',
+            'clock_out' => '23:17',
+        ]);
+
+        $att = $req->fresh()->attendance_verification;
+        $this->assertSame('verified', $att['status']);
+        $this->assertSame('8:58 AM', $att['clock_in']);
+        $this->assertSame('11:17 PM', $att['clock_out']);
+    }
+
+    public function test_atthub_api_syncs_employees_and_attendance_punches(): void
+    {
+        $dept = Department::firstOrCreate(
+            ['name' => 'Tech'],
+            ['group' => 'SBU', 'status' => 'active']
+        );
+
+        $hr = User::factory()->create([
+            'name' => 'HR Admin',
+            'email' => 'hr-sync@test.com',
+            'role' => 'HR Admin',
+        ]);
+
+        $staff = User::factory()->create([
+            'name' => 'Sahan Perera',
+            'email' => 'sahan2@test.com',
+            'role' => 'Staff',
+            'department' => 'Tech',
+            'employee_number' => null,
+        ]);
+
+        $req = LateWorkRequest::create([
+            'reference_number' => 'LW-2026-0101',
+            'user_id' => $staff->id,
+            'department_id' => $dept->id,
+            'department_name' => $dept->name,
+            'type' => 'late',
+            'date' => '2026-11-04',
+            'job_number' => 'JOB-501',
+            'finish_time' => '21:30',
+            'status' => 'approved',
+        ]);
+
+        Setting::set('atthub_base_url', 'https://uat.loopsintegrated.co/atthub/api', 'integrations');
+        Setting::set('atthub_api_token', 'test_token_123', 'integrations');
+
+        Http::fake([
+            'https://uat.loopsintegrated.co/atthub/api/employees*' => Http::response([
+                'data' => [
+                    ['user_id' => '132', 'name' => 'Sahan'],
+                ],
+                'meta' => ['total' => 1, 'per_page' => 200, 'current_page' => 1, 'last_page' => 1],
+            ], 200),
+            'https://uat.loopsintegrated.co/atthub/api/attendance*' => Http::response([
+                'data' => [
+                    [
+                        'id' => 617,
+                        'user_id' => '132',
+                        'employee_name' => 'Sahan',
+                        'punch_state' => 'CHECK IN',
+                        'punch_time' => '2026-11-04 09:22:40',
+                    ],
+                    [
+                        'id' => 618,
+                        'user_id' => '132',
+                        'employee_name' => 'Sahan',
+                        'punch_state' => 'CHECK OUT',
+                        'punch_time' => '2026-11-04 21:57:37',
+                    ],
+                ],
+                'meta' => ['total' => 2, 'per_page' => 500, 'current_page' => 1, 'last_page' => 1],
+            ], 200),
+        ]);
+
+        $this->actingAs($hr)->post(route('late-work.sync-attendance'), [
+            'tab' => 'log',
+            'month' => '2026-11',
+        ])->assertRedirect(route('late-work.index', ['tab' => 'log', 'month' => '2026-11']));
+
+        $this->assertSame('132', $staff->fresh()->employee_number);
+
+        $att = $req->fresh()->attendance_verification;
+        $this->assertSame('verified', $att['status']);
+        $this->assertSame('9:22 AM', $att['clock_in']);
+        $this->assertSame('9:57 PM', $att['clock_out']);
+
+        $this->actingAs($hr)->get(route('late-work.index', ['tab' => 'log', 'month' => '2026-11']))
+            ->assertStatus(200)
+            ->assertSee('Verified')
+            ->assertSee('9:22 AM')
+            ->assertSee('9:57 PM')
+            ->assertSee('Emp #132');
     }
 }

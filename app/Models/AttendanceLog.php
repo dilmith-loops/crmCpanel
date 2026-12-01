@@ -196,9 +196,278 @@ class AttendanceLog extends Model
                     return $candidate;
                 }
             }
+
+            // Single-token / first-name match only when unambiguous among CRM users without explicit employee_number
+            if (!str_contains($normName, ' ')) {
+                $firstMatches = $users->filter(function (User $candidate) use ($normName) {
+                    if (!empty($candidate->employee_number)) {
+                        return false;
+                    }
+                    $candidateNorm = self::normalizeName($candidate->name);
+                    $firstWord = explode(' ', $candidateNorm)[0] ?? '';
+                    return $firstWord === $normName;
+                });
+
+                if ($firstMatches->count() === 1) {
+                    return $firstMatches->first();
+                }
+            }
         }
 
         return null;
+    }
+
+    /**
+     * Upsert an AttendanceLog from either a daily-summary webhook row or an AttHub raw punch row.
+     */
+    public static function upsertFromWebhookRow(
+        array $row,
+        ?string $event = null,
+        ?int $webhookId = null,
+        ?Carbon $sentAt = null
+    ): ?self {
+        $attendanceUserId = trim((string) ($row['user_id'] ?? $row['employee_id'] ?? ''));
+        if ($attendanceUserId === '') {
+            return null;
+        }
+
+        $employeeName = isset($row['employee_name'])
+            ? trim((string) $row['employee_name'])
+            : (isset($row['name']) ? trim((string) $row['name']) : null);
+
+        $isRawPunch = isset($row['punch_time']) || isset($row['timestamp']) || isset($row['punched_at']) || isset($row['punch_state']);
+
+        if ($isRawPunch) {
+            return self::upsertRawPunchRow($attendanceUserId, $employeeName, $row, $event, $webhookId, $sentAt);
+        }
+
+        $parsedDate = self::parseWebhookDate($row['date'] ?? null);
+        if (!$parsedDate) {
+            return null;
+        }
+
+        $crmUser = self::resolveCrmUser($attendanceUserId, $employeeName);
+        $dateYmd = $parsedDate->format('Y-m-d');
+
+        $attributes = [
+            'crm_user_id' => $crmUser?->id,
+            'employee_name' => $employeeName,
+            'attendance_date' => $dateYmd,
+            'day_type' => isset($row['day']) ? trim((string) $row['day']) : null,
+            'pr_ab' => isset($row['pr_ab']) ? trim((string) $row['pr_ab']) : null,
+            'clock_in' => isset($row['in']) ? self::normalizeTimeHi($row['in']) : null,
+            'clock_out' => isset($row['out']) ? self::normalizeTimeHi($row['out']) : null,
+            'clock_in_2' => isset($row['in_2']) ? self::normalizeTimeHi($row['in_2']) : null,
+            'clock_out_2' => isset($row['out_2']) ? self::normalizeTimeHi($row['out_2']) : null,
+            'late_duration' => isset($row['late']) ? trim((string) $row['late']) : null,
+            'event' => $event,
+            'webhook_id' => $webhookId,
+            'sent_at' => $sentAt,
+            'raw_payload' => $row,
+        ];
+
+        $existing = self::where('attendance_user_id', $attendanceUserId)
+            ->whereDate('attendance_date', $dateYmd)
+            ->first();
+
+        if ($existing) {
+            $existing->update($attributes);
+            return $existing;
+        }
+
+        return self::create(array_merge([
+            'attendance_user_id' => $attendanceUserId,
+        ], $attributes));
+    }
+
+    /**
+     * Upsert a single raw punch row (AttHub format: punch_time + punch_state).
+     */
+    protected static function upsertRawPunchRow(
+        string $attendanceUserId,
+        ?string $employeeName,
+        array $row,
+        ?string $event,
+        ?int $webhookId,
+        ?Carbon $sentAt
+    ): ?self {
+        $rawPunchTime = $row['punch_time'] ?? $row['timestamp'] ?? $row['punched_at'] ?? null;
+        if (empty($rawPunchTime)) {
+            return null;
+        }
+
+        try {
+            $punchDt = Carbon::parse((string) $rawPunchTime);
+        } catch (\Throwable $e) {
+            return null;
+        }
+
+        $dateYmd = $punchDt->format('Y-m-d');
+        $timeHi = $punchDt->format('H:i');
+
+        $existing = self::where('attendance_user_id', $attendanceUserId)
+            ->whereDate('attendance_date', $dateYmd)
+            ->first();
+
+        $crmUser = self::resolveCrmUser($attendanceUserId, $employeeName);
+
+        $stateRaw = strtoupper(trim((string) ($row['punch_state'] ?? $row['state'] ?? $row['status'] ?? '')));
+        $direction = 'unknown';
+        if (str_contains($stateRaw, 'OUT')) {
+            $direction = 'out';
+        } elseif (str_contains($stateRaw, 'IN')) {
+            $direction = 'in';
+        } elseif (!$existing || !self::isValidPunchTime($existing->clock_in)) {
+            $direction = 'in';
+        } else {
+            $direction = 'out';
+        }
+
+        $clockIn = $existing?->clock_in;
+        $clockOut = $existing?->clock_out;
+        $clockIn2 = $existing?->clock_in_2;
+        $clockOut2 = $existing?->clock_out_2;
+
+        if ($direction === 'in') {
+            if (!self::isValidPunchTime($clockIn)) {
+                $clockIn = $timeHi;
+            } elseif ($timeHi < $clockIn) {
+                $clockIn = $timeHi;
+            } elseif (self::isValidPunchTime($clockOut) && $timeHi > $clockOut && !self::isValidPunchTime($clockIn2)) {
+                $clockIn2 = $timeHi;
+            }
+        } else {
+            if (!self::isValidPunchTime($clockOut)) {
+                $clockOut = $timeHi;
+            } elseif (self::isValidPunchTime($clockIn2)) {
+                if (!self::isValidPunchTime($clockOut2) || $timeHi > $clockOut2) {
+                    $clockOut2 = $timeHi;
+                }
+            } elseif ($timeHi > $clockOut) {
+                $clockOut = $timeHi;
+            }
+        }
+
+        $attributes = [
+            'crm_user_id' => $crmUser?->id ?? $existing?->crm_user_id,
+            'employee_name' => $employeeName ?: $existing?->employee_name,
+            'attendance_date' => $dateYmd,
+            'day_type' => $existing?->day_type ?: ($punchDt->isWeekend() ? 'Weekend' : 'Working Day'),
+            'pr_ab' => $existing?->pr_ab ?: 'Pr',
+            'clock_in' => $clockIn,
+            'clock_out' => $clockOut,
+            'clock_in_2' => $clockIn2,
+            'clock_out_2' => $clockOut2,
+            'late_duration' => $existing?->late_duration,
+            'event' => $event ?: $existing?->event,
+            'webhook_id' => $webhookId ?? $existing?->webhook_id,
+            'sent_at' => $sentAt ?? $existing?->sent_at,
+            'raw_payload' => $row,
+        ];
+
+        if ($existing) {
+            $existing->update($attributes);
+            return $existing;
+        }
+
+        return self::create(array_merge([
+            'attendance_user_id' => $attendanceUserId,
+        ], $attributes));
+    }
+
+    /**
+     * Aggregate a full day's raw punches (from AttHub API sync) cleanly into an AttendanceLog row.
+     */
+    public static function syncFromRawPunches(string $attendanceUserId, string $dateYmd, array $punches, ?string $employeeName = null): self
+    {
+        usort($punches, fn ($a, $b) => strcmp((string) ($a['punch_time'] ?? ''), (string) ($b['punch_time'] ?? '')));
+
+        $inTimes = [];
+        $outTimes = [];
+        $resolvedName = $employeeName;
+
+        foreach ($punches as $p) {
+            if (!$resolvedName && !empty($p['employee_name'])) {
+                $resolvedName = trim((string) $p['employee_name']);
+            }
+            if (empty($p['punch_time'])) {
+                continue;
+            }
+            try {
+                $dt = Carbon::parse((string) $p['punch_time']);
+            } catch (\Throwable $e) {
+                continue;
+            }
+            $timeHi = $dt->format('H:i');
+            $state = strtoupper(trim((string) ($p['punch_state'] ?? '')));
+            if (str_contains($state, 'OUT')) {
+                $outTimes[] = $timeHi;
+            } elseif (str_contains($state, 'IN')) {
+                $inTimes[] = $timeHi;
+            } elseif (empty($inTimes)) {
+                $inTimes[] = $timeHi;
+            } else {
+                $outTimes[] = $timeHi;
+            }
+        }
+
+        $clockIn = $inTimes[0] ?? null;
+        $clockIn2 = $inTimes[1] ?? null;
+        $clockOut = null;
+        $clockOut2 = null;
+
+        if (count($outTimes) === 1) {
+            $clockOut = $outTimes[0];
+        } elseif (count($outTimes) > 1) {
+            $clockOut = $outTimes[0];
+            $clockOut2 = end($outTimes) ?: null;
+        }
+
+        $crmUser = self::resolveCrmUser($attendanceUserId, $resolvedName);
+        $dtDate = Carbon::parse($dateYmd);
+
+        $attributes = [
+            'crm_user_id' => $crmUser?->id,
+            'employee_name' => $resolvedName,
+            'attendance_date' => $dateYmd,
+            'day_type' => $dtDate->isWeekend() ? 'Weekend' : 'Working Day',
+            'pr_ab' => 'Pr',
+            'clock_in' => $clockIn,
+            'clock_out' => $clockOut,
+            'clock_in_2' => $clockIn2,
+            'clock_out_2' => $clockOut2,
+            'event' => 'atthub.sync',
+            'sent_at' => now(),
+            'raw_payload' => $punches,
+        ];
+
+        $existing = self::where('attendance_user_id', $attendanceUserId)
+            ->whereDate('attendance_date', $dateYmd)
+            ->first();
+
+        if ($existing) {
+            $existing->update($attributes);
+            return $existing;
+        }
+
+        return self::create(array_merge([
+            'attendance_user_id' => $attendanceUserId,
+        ], $attributes));
+    }
+
+    /**
+     * Normalize HH:MM:SS or HH:MM to HH:MM while keeping "00:00" intact.
+     */
+    public static function normalizeTimeHi(?string $value): ?string
+    {
+        $t = trim((string) $value);
+        if ($t === '') {
+            return null;
+        }
+        if (preg_match('/^(\d{1,2}):(\d{2})/', $t, $m)) {
+            return str_pad($m[1], 2, '0', STR_PAD_LEFT) . ':' . $m[2];
+        }
+        return $t;
     }
 
     /**
@@ -289,7 +558,17 @@ class AttendanceLog extends Model
         // 3. Fallback: match by normalized employee_name only when user has no explicit employee_number
         if (empty($user->employee_number) && !empty($user->name)) {
             $userNameNorm = self::normalizeName($user->name);
-            $byName = $dayLogs->first(fn (self $log) => self::normalizeName($log->employee_name) === $userNameNorm);
+            $firstWord = explode(' ', $userNameNorm)[0] ?? '';
+            $byName = $dayLogs->first(function (self $log) use ($userNameNorm, $firstWord) {
+                $logName = self::normalizeName($log->employee_name);
+                if ($logName === '') {
+                    return false;
+                }
+                if ($logName === $userNameNorm) {
+                    return true;
+                }
+                return !str_contains($logName, ' ') && $firstWord !== '' && $logName === $firstWord;
+            });
             if ($byName) {
                 return $byName;
             }

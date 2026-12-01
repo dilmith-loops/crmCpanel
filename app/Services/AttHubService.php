@@ -1,0 +1,266 @@
+<?php
+
+namespace App\Services;
+
+use App\Models\AttendanceLog;
+use App\Models\Setting;
+use App\Models\User;
+use Carbon\Carbon;
+use Illuminate\Support\Collection;
+use Illuminate\Support\Facades\Cache;
+use Illuminate\Support\Facades\Http;
+use Illuminate\Support\Facades\Log;
+
+class AttHubService
+{
+    public function getBaseUrl(): string
+    {
+        $url = Setting::get('atthub_base_url') ?: config('services.atthub.base_url', 'https://uat.loopsintegrated.co/atthub/api');
+        return rtrim(trim((string) $url), '/');
+    }
+
+    public function getToken(): ?string
+    {
+        $token = Setting::get('atthub_api_token') ?: config('services.atthub.token');
+        $token = trim((string) $token);
+        return $token !== '' ? $token : null;
+    }
+
+    public function isConfigured(): bool
+    {
+        return !empty($this->getBaseUrl()) && !empty($this->getToken());
+    }
+
+    /**
+     * Fetch employees list from AttHub (/employees).
+     *
+     * @return array{success: bool, employees: array<int, array<string, mixed>>, message?: string}
+     */
+    public function fetchEmployees(): array
+    {
+        $token = $this->getToken();
+        if (!$token) {
+            return ['success' => false, 'employees' => [], 'message' => 'AttHub API token is not configured.'];
+        }
+
+        try {
+            $employees = [];
+            $page = 1;
+            $maxPages = 10;
+
+            do {
+                $response = Http::withToken($token)
+                    ->acceptJson()
+                    ->timeout(15)
+                    ->get($this->getBaseUrl() . '/employees', [
+                        'page' => $page,
+                        'per_page' => 200,
+                    ]);
+
+                if (!$response->successful()) {
+                    return [
+                        'success' => false,
+                        'employees' => [],
+                        'message' => 'AttHub employees API returned HTTP ' . $response->status(),
+                    ];
+                }
+
+                $json = $response->json();
+                $rows = is_array($json['data'] ?? null) ? $json['data'] : [];
+                $employees = array_merge($employees, $rows);
+
+                $lastPage = (int) ($json['meta']['last_page'] ?? 1);
+                $page++;
+            } while ($page <= $lastPage && $page <= $maxPages);
+
+            return ['success' => true, 'employees' => $employees];
+        } catch (\Throwable $e) {
+            Log::warning('AttHub fetchEmployees failed: ' . $e->getMessage());
+            return ['success' => false, 'employees' => [], 'message' => $e->getMessage()];
+        }
+    }
+
+    /**
+     * Match AttHub employees to CRM users lacking an employee_number when the name match is unambiguous.
+     *
+     * @return array{success: bool, total_remote: int, linked_users: int, message: string}
+     */
+    public function syncEmployees(): array
+    {
+        $res = $this->fetchEmployees();
+        if (!$res['success']) {
+            return [
+                'success' => false,
+                'total_remote' => 0,
+                'linked_users' => 0,
+                'message' => $res['message'] ?? 'Failed to fetch employees from AttHub.',
+            ];
+        }
+
+        $remoteEmployees = $res['employees'];
+        $users = User::all();
+        $linkedCount = 0;
+
+        foreach ($remoteEmployees as $emp) {
+            $remoteId = trim((string) ($emp['user_id'] ?? ''));
+            $remoteName = trim((string) ($emp['name'] ?? ''));
+            if ($remoteId === '' || $remoteName === '') {
+                continue;
+            }
+
+            // Skip if any CRM user already owns this employee_number
+            $alreadyOwned = $users->first(function (User $u) use ($remoteId) {
+                return !empty($u->employee_number)
+                    && AttendanceLog::normalizeAttendanceUserId($u->employee_number) === AttendanceLog::normalizeAttendanceUserId($remoteId);
+            });
+            if ($alreadyOwned) {
+                continue;
+            }
+
+            $matchedUser = AttendanceLog::resolveCrmUser($remoteId, $remoteName);
+            if ($matchedUser && empty($matchedUser->employee_number)) {
+                $matchedUser->employee_number = $remoteId;
+                $matchedUser->save();
+                $linkedCount++;
+            }
+        }
+
+        return [
+            'success' => true,
+            'total_remote' => count($remoteEmployees),
+            'linked_users' => $linkedCount,
+            'message' => "Fetched " . count($remoteEmployees) . " AttHub employees; mapped {$linkedCount} user(s).",
+        ];
+    }
+
+    /**
+     * Fetch and aggregate raw punches from AttHub (/attendance) for a date range.
+     *
+     * @return array{success: bool, raw_punches: int, days_synced: int, message: string}
+     */
+    public function syncAttendance(string $fromDate, string $toDate, ?string $attendanceUserId = null): array
+    {
+        $token = $this->getToken();
+        if (!$token) {
+            return [
+                'success' => false,
+                'raw_punches' => 0,
+                'days_synced' => 0,
+                'message' => 'AttHub API token is not configured.',
+            ];
+        }
+
+        try {
+            $allPunches = [];
+            $page = 1;
+            $maxPages = 20;
+
+            do {
+                $query = [
+                    'from' => $fromDate,
+                    'to' => $toDate,
+                    'per_page' => 500,
+                    'page' => $page,
+                ];
+                if (!empty($attendanceUserId)) {
+                    $query['user_id'] = $attendanceUserId;
+                }
+
+                $response = Http::withToken($token)
+                    ->acceptJson()
+                    ->timeout(20)
+                    ->get($this->getBaseUrl() . '/attendance', $query);
+
+                if (!$response->successful()) {
+                    return [
+                        'success' => false,
+                        'raw_punches' => 0,
+                        'days_synced' => 0,
+                        'message' => 'AttHub attendance API returned HTTP ' . $response->status(),
+                    ];
+                }
+
+                $json = $response->json();
+                $rows = is_array($json['data'] ?? null) ? $json['data'] : [];
+                $allPunches = array_merge($allPunches, $rows);
+
+                $lastPage = (int) ($json['meta']['last_page'] ?? 1);
+                $page++;
+            } while ($page <= $lastPage && $page <= $maxPages);
+
+            // Group raw punches by (attendance_user_id, Y-m-d)
+            $grouped = [];
+            foreach ($allPunches as $punch) {
+                $uid = trim((string) ($punch['user_id'] ?? ''));
+                $rawTime = $punch['punch_time'] ?? null;
+                if ($uid === '' || empty($rawTime)) {
+                    continue;
+                }
+                try {
+                    $dateYmd = Carbon::parse((string) $rawTime)->format('Y-m-d');
+                } catch (\Throwable $e) {
+                    continue;
+                }
+                $grouped[$uid . '|' . $dateYmd][] = $punch;
+            }
+
+            $daysSynced = 0;
+            foreach ($grouped as $key => $punches) {
+                [$uid, $dateYmd] = explode('|', $key, 2);
+                AttendanceLog::syncFromRawPunches($uid, $dateYmd, $punches);
+                $daysSynced++;
+            }
+
+            return [
+                'success' => true,
+                'raw_punches' => count($allPunches),
+                'days_synced' => $daysSynced,
+                'message' => "Synced {$daysSynced} daily attendance record(s) from " . count($allPunches) . " punch(es).",
+            ];
+        } catch (\Throwable $e) {
+            Log::warning('AttHub syncAttendance failed: ' . $e->getMessage());
+            return [
+                'success' => false,
+                'raw_punches' => 0,
+                'days_synced' => 0,
+                'message' => $e->getMessage(),
+            ];
+        }
+    }
+
+    /**
+     * Automatically fetch missing attendance dates for a collection of LateWorkRequest records
+     * (throttled briefly per date window to keep page loads fast).
+     */
+    public function syncMissingForRequests(Collection $requests, array $existingMap): bool
+    {
+        if (!$this->isConfigured() || $requests->isEmpty()) {
+            return false;
+        }
+
+        $missingDates = $requests
+            ->filter(fn ($r) => $r->date !== null && empty($existingMap[$r->id]))
+            ->map(fn ($r) => $r->date->format('Y-m-d'))
+            ->unique()
+            ->sort()
+            ->values();
+
+        if ($missingDates->isEmpty()) {
+            return false;
+        }
+
+        $fromDate = $missingDates->first();
+        $toDate = $missingDates->last();
+        $cacheKey = 'atthub_auto_sync_' . md5($fromDate . '_' . $toDate);
+
+        if (Cache::has($cacheKey)) {
+            return false;
+        }
+
+        // Throttle automatic background syncs to once every 5 minutes per date range
+        Cache::put($cacheKey, true, now()->addMinutes(5));
+
+        $result = $this->syncAttendance($fromDate, $toDate);
+        return (bool) ($result['success'] && ($result['days_synced'] ?? 0) > 0);
+    }
+}

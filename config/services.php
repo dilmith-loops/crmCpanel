@@ -40,4 +40,9 @@ return [
         'webhook_secret' => env('WORKFLOW_WEBHOOK_SECRET'),
     ],
 
+    'atthub' => [
+        'base_url' => env('ATTHUB_BASE_URL', 'https://uat.loopsintegrated.co/atthub/api'),
+        'token' => env('ATTHUB_API_TOKEN'),
+    ],
+
 ];

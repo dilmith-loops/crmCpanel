@@ -60,7 +60,9 @@ class AttendanceWebhookController extends Controller
             if (is_array($payload['data'])) {
                 $records = array_is_list($payload['data']) ? $payload['data'] : [$payload['data']];
             }
-        } elseif (isset($payload['user_id'])) {
+        } elseif (isset($payload['punch']) && is_array($payload['punch'])) {
+            $records = [$payload['punch']];
+        } elseif (isset($payload['user_id']) || isset($payload['employee_id'])) {
             $records = [$payload];
         }
 
@@ -74,48 +76,14 @@ class AttendanceWebhookController extends Controller
                 continue;
             }
 
-            $attendanceUserId = trim((string) ($row['user_id'] ?? ''));
-            $parsedDate = AttendanceLog::parseWebhookDate($row['date'] ?? null);
-
-            if ($attendanceUserId === '' || !$parsedDate) {
+            $log = AttendanceLog::upsertFromWebhookRow($row, $event, $webhookId, $sentAt);
+            if (!$log) {
                 $skipped++;
                 continue;
             }
 
-            $employeeName = isset($row['employee_name']) ? trim((string) $row['employee_name']) : null;
-            $crmUser = AttendanceLog::resolveCrmUser($attendanceUserId, $employeeName);
-            if ($crmUser) {
+            if ($log->crm_user_id) {
                 $matchedUsers++;
-            }
-
-            $dateYmd = $parsedDate->format('Y-m-d');
-            $attributes = [
-                'crm_user_id' => $crmUser?->id,
-                'employee_name' => $employeeName,
-                'attendance_date' => $dateYmd,
-                'day_type' => isset($row['day']) ? trim((string) $row['day']) : null,
-                'pr_ab' => isset($row['pr_ab']) ? trim((string) $row['pr_ab']) : null,
-                'clock_in' => isset($row['in']) ? trim((string) $row['in']) : null,
-                'clock_out' => isset($row['out']) ? trim((string) $row['out']) : null,
-                'clock_in_2' => isset($row['in_2']) ? trim((string) $row['in_2']) : null,
-                'clock_out_2' => isset($row['out_2']) ? trim((string) $row['out_2']) : null,
-                'late_duration' => isset($row['late']) ? trim((string) $row['late']) : null,
-                'event' => $event,
-                'webhook_id' => $webhookId,
-                'sent_at' => $sentAt,
-                'raw_payload' => $row,
-            ];
-
-            $existing = AttendanceLog::where('attendance_user_id', $attendanceUserId)
-                ->whereDate('attendance_date', $dateYmd)
-                ->first();
-
-            if ($existing) {
-                $existing->update($attributes);
-            } else {
-                AttendanceLog::create(array_merge([
-                    'attendance_user_id' => $attendanceUserId,
-                ], $attributes));
             }
 
             $processed++;
