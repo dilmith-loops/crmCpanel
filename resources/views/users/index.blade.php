@@ -24,7 +24,7 @@
                 @foreach($users as $user)
                     @php
                         $displayRole = in_array($user->role, ['Finance Admin', 'Super Admin']) ? 'Finance Admin' : $user->role;
-                        $searchBlob = strtolower($user->name . ' ' . $user->email . ' ' . $displayRole . ' ' . ($user->department ?: '') . ' ' . ($user->supervisor ? $user->supervisor->name : ''));
+                        $searchBlob = strtolower($user->name . ' ' . $user->email . ' ' . $displayRole . ' ' . ($user->department ?: '') . ' ' . ($user->employee_number ?: '') . ' ' . ($user->supervisor ? $user->supervisor->name : ''));
                     @endphp
                     { role: {{ json_encode($displayRole) }}, search: {{ json_encode($searchBlob) }} },
                 @endforeach
@@ -190,6 +190,7 @@
             <table class="min-w-full divide-y divide-gray-200">
                 <thead class="bg-gray-50/80">
                     <tr>
+                        <th class="px-6 py-3.5 text-left text-xs font-semibold text-gray-500 uppercase tracking-wider">Employee No.</th>
                         <th class="px-6 py-3.5 text-left text-xs font-semibold text-gray-500 uppercase tracking-wider">Name</th>
                         <th class="px-6 py-3.5 text-left text-xs font-semibold text-gray-500 uppercase tracking-wider">Email</th>
                         <th class="px-6 py-3.5 text-left text-xs font-semibold text-gray-500 uppercase tracking-wider">Role</th>
@@ -203,15 +204,19 @@
                     @foreach($users as $user)
                         @php
                             $displayRole = in_array($user->role, ['Finance Admin', 'Super Admin']) ? 'Finance Admin' : $user->role;
-                            $searchBlob = strtolower($user->name . ' ' . $user->email . ' ' . $displayRole . ' ' . ($user->department ?: '') . ' ' . ($user->attendance_user_id ?: '') . ' ' . ($user->supervisor ? $user->supervisor->name : ''));
+                            $searchBlob = strtolower($user->name . ' ' . $user->email . ' ' . $displayRole . ' ' . ($user->department ?: '') . ' ' . ($user->employee_number ?: '') . ' ' . ($user->supervisor ? $user->supervisor->name : ''));
                         @endphp
                         <tr x-show="matches('{{ $displayRole }}', {{ json_encode($searchBlob) }})"
                             class="hover:bg-gray-50/80 transition-colors">
-                            <td class="px-6 py-4 whitespace-nowrap text-sm font-semibold text-gray-900">
-                                <div>{{ $user->name }}</div>
-                                @if($user->attendance_user_id)
-                                    <div class="text-[11px] font-mono font-normal text-gray-400">Att ID: {{ $user->attendance_user_id }}</div>
+                            <td class="px-6 py-4 whitespace-nowrap text-xs font-mono text-gray-700">
+                                @if($user->employee_number)
+                                    <span class="px-2 py-0.5 rounded bg-gray-100 border border-gray-200 font-semibold text-gray-800">{{ $user->employee_number }}</span>
+                                @else
+                                    <span class="text-gray-400">-</span>
                                 @endif
+                            </td>
+                            <td class="px-6 py-4 whitespace-nowrap text-sm font-semibold text-gray-900">
+                                {{ $user->name }}
                             </td>
                             <td class="px-6 py-4 whitespace-nowrap text-sm text-gray-500">
                                 {{ $user->email }}
@@ -259,7 +264,7 @@
 
                     <!-- Empty State Row -->
                     <tr x-show="visibleCount === 0" style="display: none;">
-                        <td colspan="7" class="px-6 py-12 text-center text-gray-500 bg-gray-50/40">
+                        <td colspan="8" class="px-6 py-12 text-center text-gray-500 bg-gray-50/40">
                             <div class="flex flex-col items-center justify-center max-w-sm mx-auto">
                                 <div class="w-12 h-12 rounded-full bg-purple-50 text-brand-purple flex items-center justify-center text-lg mb-3 shadow-inner">
                                     <i class="fas fa-user-slash"></i>
@@ -291,7 +296,7 @@
                 <h3 class="text-lg leading-6 font-bold text-gray-900">Import Users via CSV</h3>
                 <div class="mt-2 text-left">
                     <p class="text-xs text-gray-500 mb-4">
-                        Upload a CSV file with columns: <strong>Name, Email, Role, Supervisor Email, Department, Password</strong>.
+                        Upload a CSV file with columns: <strong>Name, Email, Role, Supervisor Email, Department, Password, Employee Number (optional)</strong>.
                         <br class="mb-1">
                         <a href="{{ route('users.download-sample') }}" class="text-brand-purple hover:underline font-semibold inline-flex items-center gap-1 mt-1">
                             <i class="fas fa-download text-[10px]"></i> Download Sample CSV

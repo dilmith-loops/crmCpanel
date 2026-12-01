@@ -171,17 +171,17 @@ class AttendanceLog extends Model
         $normId = self::normalizeAttendanceUserId($rawId);
 
         if ($rawId !== '') {
-            $exact = User::where('attendance_user_id', $rawId)->first();
+            $exact = User::where('employee_number', $rawId)->first();
             if ($exact) {
                 return $exact;
             }
 
             if ($normId !== '') {
-                $candidates = User::whereNotNull('attendance_user_id')
-                    ->where('attendance_user_id', '!=', '')
+                $candidates = User::whereNotNull('employee_number')
+                    ->where('employee_number', '!=', '')
                     ->get();
                 foreach ($candidates as $candidate) {
-                    if (self::normalizeAttendanceUserId($candidate->attendance_user_id) === $normId) {
+                    if (self::normalizeAttendanceUserId($candidate->employee_number) === $normId) {
                         return $candidate;
                     }
                 }
@@ -272,11 +272,11 @@ class AttendanceLog extends Model
             return null;
         }
 
-        // 2. Match via User::attendance_user_id (exact or normalized without leading zeros)
-        if (!empty($user->attendance_user_id)) {
-            $targetNorm = self::normalizeAttendanceUserId($user->attendance_user_id);
+        // 2. Match via User::employee_number (exact or normalized without leading zeros)
+        if (!empty($user->employee_number)) {
+            $targetNorm = self::normalizeAttendanceUserId($user->employee_number);
             $byAttendanceId = $dayLogs->first(function (self $log) use ($user, $targetNorm) {
-                if (trim((string) $log->attendance_user_id) === trim((string) $user->attendance_user_id)) {
+                if (trim((string) $log->attendance_user_id) === trim((string) $user->employee_number)) {
                     return true;
                 }
                 return $targetNorm !== '' && self::normalizeAttendanceUserId($log->attendance_user_id) === $targetNorm;
@@ -286,8 +286,8 @@ class AttendanceLog extends Model
             }
         }
 
-        // 3. Fallback: match by normalized employee_name only when user has no explicit attendance_user_id
-        if (empty($user->attendance_user_id) && !empty($user->name)) {
+        // 3. Fallback: match by normalized employee_name only when user has no explicit employee_number
+        if (empty($user->employee_number) && !empty($user->name)) {
             $userNameNorm = self::normalizeName($user->name);
             $byName = $dayLogs->first(fn (self $log) => self::normalizeName($log->employee_name) === $userNameNorm);
             if ($byName) {

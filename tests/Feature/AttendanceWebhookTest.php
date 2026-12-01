@@ -19,7 +19,7 @@ class AttendanceWebhookTest extends TestCase
             'name' => 'Kavindi Witharana',
             'email' => 'kavindi@test.com',
             'role' => 'Staff',
-            'attendance_user_id' => '000207',
+            'employee_number' => '000207',
         ]);
 
         $payload = [
@@ -87,7 +87,7 @@ class AttendanceWebhookTest extends TestCase
             'email' => 'kavindi@test.com',
             'role' => 'Staff',
             'department' => 'Creative',
-            'attendance_user_id' => '000207',
+            'employee_number' => '000207',
         ]);
 
         $hod = User::factory()->create([
@@ -217,13 +217,13 @@ class AttendanceWebhookTest extends TestCase
             ['group' => 'SBU', 'status' => 'active']
         );
 
-        // User without attendance_user_id set should match by employee_name
+        // User without employee_number set should match by employee_name
         $staff = User::factory()->create([
             'name' => 'Kavindi Witharana',
             'email' => 'kavindi2@test.com',
             'role' => 'Staff',
             'department' => 'Tech',
-            'attendance_user_id' => null,
+            'employee_number' => null,
         ]);
 
         $req = LateWorkRequest::create([
@@ -284,7 +284,7 @@ class AttendanceWebhookTest extends TestCase
             'email' => 'john@test.com',
             'role' => 'Staff',
             'department' => 'Digital',
-            'attendance_user_id' => '208',
+            'employee_number' => '208',
         ]);
 
         $req = LateWorkRequest::create([
@@ -334,5 +334,62 @@ class AttendanceWebhookTest extends TestCase
         $this->assertStringContainsString('8:55 AM', $content);
         $this->assertStringContainsString('5:10 PM', $content);
         $this->assertStringContainsString('Verified', $content);
+    }
+
+    public function test_admin_can_add_and_update_employee_number_on_user_and_link_logs(): void
+    {
+        $admin = User::factory()->create([
+            'name' => 'IT Admin',
+            'email' => 'it@test.com',
+            'role' => 'IT Admin',
+        ]);
+
+        // Unlinked webhook punch arrives before user's employee_number is added
+        $this->postJson('/api/attendance-webhook', [
+            'event' => 'punch.received',
+            'webhook_id' => 4,
+            'data' => [
+                [
+                    'user_id' => '000315',
+                    'employee_name' => 'Different Biometric Name',
+                    'date' => '15/10/2026',
+                    'day' => 'Working Day',
+                    'pr_ab' => 'Pr',
+                    'in' => '09:00',
+                    'out' => '21:30',
+                    'in_2' => '00:00',
+                    'out_2' => '00:00',
+                    'late' => '00:00',
+                ],
+            ],
+        ])->assertStatus(200);
+
+        $this->actingAs($admin)->post(route('users.store'), [
+            'name' => 'Amaya Silva',
+            'email' => 'amaya@test.com',
+            'password' => 'password123',
+            'password_confirmation' => 'password123',
+            'role' => 'Staff',
+            'department' => 'Creative',
+            'employee_number' => '000315',
+        ])->assertRedirect(route('users.index'));
+
+        $created = User::where('email', 'amaya@test.com')->firstOrFail();
+        $this->assertSame('000315', $created->employee_number);
+
+        $this->assertDatabaseHas('attendance_logs', [
+            'attendance_user_id' => '000315',
+            'crm_user_id' => $created->id,
+        ]);
+
+        $this->actingAs($admin)->get(route('users.index'))
+            ->assertStatus(200)
+            ->assertSee('Employee No.')
+            ->assertSee('000315');
+
+        $this->actingAs($admin)->get(route('users.edit', $created))
+            ->assertStatus(200)
+            ->assertSee('Employee Number')
+            ->assertSee('000315');
     }
 }

@@ -35,10 +35,10 @@ class UserController extends Controller
             'role' => 'required|string|in:' . implode(',', \App\Models\User::ROLES) . ',Super Admin',
             'supervisor_id' => 'nullable|exists:users,id',
             'department' => ['nullable', 'string', Rule::in(User::getDepartmentList())],
-            'attendance_user_id' => 'nullable|string|max:64',
+            'employee_number' => 'nullable|string|max:64|unique:users,employee_number',
         ]);
 
-        $attendanceUserId = $request->filled('attendance_user_id') ? trim($request->attendance_user_id) : null;
+        $employeeNumber = $request->filled('employee_number') ? trim($request->employee_number) : null;
 
         $user = User::create([
             'name' => $request->name,
@@ -47,7 +47,7 @@ class UserController extends Controller
             'role' => $request->role,
             'supervisor_id' => $request->supervisor_id,
             'department' => $request->department,
-            'attendance_user_id' => $attendanceUserId,
+            'employee_number' => $employeeNumber,
         ]);
 
         $this->linkAttendanceLogsForUser($user);
@@ -75,7 +75,7 @@ class UserController extends Controller
             'role' => 'required|string|in:' . implode(',', \App\Models\User::ROLES) . ',Super Admin',
             'supervisor_id' => 'nullable|exists:users,id',
             'department' => ['nullable', 'string', Rule::in($allowedDepartments)],
-            'attendance_user_id' => 'nullable|string|max:64',
+            'employee_number' => 'nullable|string|max:64|unique:users,employee_number,' . $user->id,
         ]);
 
         $user->name = $request->name;
@@ -83,7 +83,7 @@ class UserController extends Controller
         $user->role = $request->role;
         $user->supervisor_id = $request->supervisor_id;
         $user->department = $request->department;
-        $user->attendance_user_id = $request->filled('attendance_user_id') ? trim($request->attendance_user_id) : null;
+        $user->employee_number = $request->filled('employee_number') ? trim($request->employee_number) : null;
 
         if ($request->password) {
             $user->password = Hash::make($request->password);
@@ -120,9 +120,9 @@ class UserController extends Controller
 
         $callback = function () {
             $file = fopen('php://output', 'w');
-            fputcsv($file, ['Name', 'Email', 'Role', 'Supervisor Email', 'Department', 'Password']);
-            fputcsv($file, ['John Doe', 'john@example.com', 'Manager', 'jane@example.com', 'creative', 'password123']);
-            fputcsv($file, ['Jane Smith', 'jane@example.com', 'Finance Admin', '', '', 'secret']);
+            fputcsv($file, ['Name', 'Email', 'Role', 'Supervisor Email', 'Department', 'Password', 'Employee Number']);
+            fputcsv($file, ['John Doe', 'john@example.com', 'Manager', 'jane@example.com', 'creative', 'password123', '000207']);
+            fputcsv($file, ['Jane Smith', 'jane@example.com', 'Finance Admin', '', '', 'secret', '000101']);
             fclose($file);
         };
 
@@ -159,6 +159,7 @@ class UserController extends Controller
             $supervisorEmail = $data[3] ?? null;
             $department = $data[4] ?? null;
             $password = $data[5] ?? 'password';
+            $employeeNumber = isset($data[6]) && trim((string) $data[6]) !== '' ? trim((string) $data[6]) : null;
 
             if (!$name || !$email) {
                 $errors[] = "Row $rowNumber: Name or Email missing.";
@@ -167,6 +168,11 @@ class UserController extends Controller
 
             if (User::where('email', $email)->exists()) {
                 $errors[] = "Row $rowNumber: Email $email already exists.";
+                continue;
+            }
+
+            if ($employeeNumber !== null && User::where('employee_number', $employeeNumber)->exists()) {
+                $errors[] = "Row $rowNumber: Employee Number $employeeNumber already exists.";
                 continue;
             }
 
@@ -182,14 +188,16 @@ class UserController extends Controller
             }
 
             try {
-                User::create([
+                $createdUser = User::create([
                     'name' => $name,
                     'email' => $email,
                     'role' => $role,
                     'supervisor_id' => $supervisorId,
                     'department' => $department, // Use casing from CSV, matching validation
+                    'employee_number' => $employeeNumber,
                     'password' => Hash::make($password),
                 ]);
+                $this->linkAttendanceLogsForUser($createdUser);
                 $successCount++;
             } catch (\Exception $e) {
                 $errors[] = "Row $rowNumber: Failed to create user. " . $e->getMessage();
@@ -208,20 +216,23 @@ class UserController extends Controller
     }
 
     /**
-     * Link existing AttendanceLog entries to a user when their attendance_user_id is set/updated.
+     * Link existing AttendanceLog entries to a user when their employee_number is set/updated.
      */
     protected function linkAttendanceLogsForUser(User $user): void
     {
-        if (empty($user->attendance_user_id)) {
+        if (empty($user->employee_number)) {
             return;
         }
 
-        $targetNorm = AttendanceLog::normalizeAttendanceUserId($user->attendance_user_id);
-        AttendanceLog::whereNull('crm_user_id')
+        $targetNorm = AttendanceLog::normalizeAttendanceUserId($user->employee_number);
+        AttendanceLog::where(function ($q) use ($user) {
+            $q->whereNull('crm_user_id')
+              ->orWhere('crm_user_id', $user->id);
+        })
             ->get()
             ->each(function (AttendanceLog $log) use ($user, $targetNorm) {
                 if (
-                    trim((string) $log->attendance_user_id) === trim((string) $user->attendance_user_id)
+                    trim((string) $log->attendance_user_id) === trim((string) $user->employee_number)
                     || ($targetNorm !== '' && AttendanceLog::normalizeAttendanceUserId($log->attendance_user_id) === $targetNorm)
                 ) {
                     $log->update(['crm_user_id' => $user->id]);

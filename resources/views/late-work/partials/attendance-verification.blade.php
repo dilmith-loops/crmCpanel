@@ -31,13 +31,22 @@
             <span class="font-medium">{{ $att['summary'] }}</span>
         </div>
 
-        @if(!empty($att['pr_ab']))
-            <span class="text-[10px] font-bold uppercase px-1.5 py-0.5 rounded bg-white/80 border border-black/10 text-[#1A1E2C]">
-                {{ $att['pr_ab'] }}
-                @if(!empty($att['day_type']))
-                    · {{ $att['day_type'] }}
+        @if(!empty($att['pr_ab']) || !empty($lateWorkRequest->user?->employee_number))
+            <div class="flex items-center gap-1.5">
+                @if(!empty($lateWorkRequest->user?->employee_number))
+                    <span class="text-[10px] font-mono font-semibold px-1.5 py-0.5 rounded bg-white/80 border border-black/10 text-[#5D6375]">
+                        Emp #{{ $lateWorkRequest->user->employee_number }}
+                    </span>
                 @endif
-            </span>
+                @if(!empty($att['pr_ab']))
+                    <span class="text-[10px] font-bold uppercase px-1.5 py-0.5 rounded bg-white/80 border border-black/10 text-[#1A1E2C]">
+                        {{ $att['pr_ab'] }}
+                        @if(!empty($att['day_type']))
+                            · {{ $att['day_type'] }}
+                        @endif
+                    </span>
+                @endif
+            </div>
         @endif
     </div>
 
