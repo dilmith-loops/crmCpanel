@@ -2,6 +2,7 @@
 
 namespace App\Http\Controllers;
 
+use App\Models\AttendanceLog;
 use App\Models\User;
 use Illuminate\Http\Request;
 use Illuminate\Support\Facades\Hash;
@@ -34,7 +35,10 @@ class UserController extends Controller
             'role' => 'required|string|in:' . implode(',', \App\Models\User::ROLES) . ',Super Admin',
             'supervisor_id' => 'nullable|exists:users,id',
             'department' => ['nullable', 'string', Rule::in(User::getDepartmentList())],
+            'attendance_user_id' => 'nullable|string|max:64',
         ]);
+
+        $attendanceUserId = $request->filled('attendance_user_id') ? trim($request->attendance_user_id) : null;
 
         $user = User::create([
             'name' => $request->name,
@@ -43,7 +47,10 @@ class UserController extends Controller
             'role' => $request->role,
             'supervisor_id' => $request->supervisor_id,
             'department' => $request->department,
+            'attendance_user_id' => $attendanceUserId,
         ]);
+
+        $this->linkAttendanceLogsForUser($user);
 
         $this->logAction("Created user: {$user->name}", $user);
 
@@ -68,6 +75,7 @@ class UserController extends Controller
             'role' => 'required|string|in:' . implode(',', \App\Models\User::ROLES) . ',Super Admin',
             'supervisor_id' => 'nullable|exists:users,id',
             'department' => ['nullable', 'string', Rule::in($allowedDepartments)],
+            'attendance_user_id' => 'nullable|string|max:64',
         ]);
 
         $user->name = $request->name;
@@ -75,6 +83,7 @@ class UserController extends Controller
         $user->role = $request->role;
         $user->supervisor_id = $request->supervisor_id;
         $user->department = $request->department;
+        $user->attendance_user_id = $request->filled('attendance_user_id') ? trim($request->attendance_user_id) : null;
 
         if ($request->password) {
             $user->password = Hash::make($request->password);
@@ -82,6 +91,7 @@ class UserController extends Controller
         }
 
         $user->save();
+        $this->linkAttendanceLogsForUser($user);
         $this->logAction("Updated user: {$user->name}", $user);
 
 
@@ -195,5 +205,27 @@ class UserController extends Controller
         }
 
         return redirect()->route('users.index')->with('success', $message);
+    }
+
+    /**
+     * Link existing AttendanceLog entries to a user when their attendance_user_id is set/updated.
+     */
+    protected function linkAttendanceLogsForUser(User $user): void
+    {
+        if (empty($user->attendance_user_id)) {
+            return;
+        }
+
+        $targetNorm = AttendanceLog::normalizeAttendanceUserId($user->attendance_user_id);
+        AttendanceLog::whereNull('crm_user_id')
+            ->get()
+            ->each(function (AttendanceLog $log) use ($user, $targetNorm) {
+                if (
+                    trim((string) $log->attendance_user_id) === trim((string) $user->attendance_user_id)
+                    || ($targetNorm !== '' && AttendanceLog::normalizeAttendanceUserId($log->attendance_user_id) === $targetNorm)
+                ) {
+                    $log->update(['crm_user_id' => $user->id]);
+                }
+            });
     }
 }

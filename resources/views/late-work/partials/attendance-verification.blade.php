@@ -1,0 +1,74 @@
+@php
+    $att = $lateWorkRequest->attendance_verification;
+    $status = $att['status'] ?? 'unavailable';
+
+    $boxClasses = match ($status) {
+        'verified' => 'bg-emerald-50/80 border-emerald-200 text-emerald-950',
+        'unverified' => 'bg-rose-50/80 border-rose-200 text-rose-950',
+        default => 'bg-[#F4F5F8] border-[#D9DCE5] text-[#5D6375]',
+    };
+
+    $badgeClasses = match ($status) {
+        'verified' => 'bg-emerald-600 text-white',
+        'unverified' => 'bg-rose-600 text-white',
+        default => 'bg-slate-200 text-slate-700',
+    };
+
+    $iconClass = match ($status) {
+        'verified' => 'fa-check-circle',
+        'unverified' => 'fa-times-circle',
+        default => 'fa-question-circle',
+    };
+@endphp
+
+<div class="rounded-lg border px-3 py-2 text-xs {{ $boxClasses }} flex flex-col gap-1.5">
+    <div class="flex flex-wrap items-center justify-between gap-2">
+        <div class="flex flex-wrap items-center gap-2">
+            <span class="inline-flex items-center gap-1 px-2 py-0.5 rounded-full text-[11px] font-bold {{ $badgeClasses }}">
+                <i class="fas {{ $iconClass }} text-[10px]"></i>
+                <span>{{ $att['label'] }}</span>
+            </span>
+            <span class="font-medium">{{ $att['summary'] }}</span>
+        </div>
+
+        @if(!empty($att['pr_ab']))
+            <span class="text-[10px] font-bold uppercase px-1.5 py-0.5 rounded bg-white/80 border border-black/10 text-[#1A1E2C]">
+                {{ $att['pr_ab'] }}
+                @if(!empty($att['day_type']))
+                    · {{ $att['day_type'] }}
+                @endif
+            </span>
+        @endif
+    </div>
+
+    @if($status !== 'unavailable')
+        <div class="flex flex-wrap items-center gap-2 text-[11px]">
+            <span class="font-semibold text-[#5D6375]">Actual Clock Times:</span>
+            <span class="lw-tag">
+                <i class="fas fa-sign-in-alt text-emerald-600 text-[10px]"></i>
+                <span>In: <strong>{{ $att['clock_in'] ?? 'Not recorded' }}</strong></span>
+            </span>
+            <span class="lw-tag">
+                <i class="fas fa-sign-out-alt text-rose-600 text-[10px]"></i>
+                <span>Out: <strong>{{ $att['clock_out'] ?? 'Not recorded' }}</strong></span>
+            </span>
+            @if(!empty($att['clock_in_2']) || !empty($att['clock_out_2']))
+                <span class="lw-tag">
+                    <i class="fas fa-exchange-alt text-[#5D6375] text-[10px]"></i>
+                    <span>2nd Shift: <strong>{{ $att['clock_in_2'] ?? '—' }} – {{ $att['clock_out_2'] ?? '—' }}</strong></span>
+                </span>
+            @endif
+            @if(!empty($att['late']))
+                <span class="lw-tag warn">
+                    <i class="fas fa-hourglass-half text-[10px]"></i>
+                    <span>Late: {{ $att['late'] }}</span>
+                </span>
+            @endif
+        </div>
+    @else
+        <div class="text-[11px] text-[#5D6375] flex items-center gap-1.5">
+            <i class="fas fa-info-circle text-[10px]"></i>
+            <span>No clock-in / clock-out webhook data available for {{ $lateWorkRequest->date ? $lateWorkRequest->date->format('d M Y') : 'this date' }}.</span>
+        </div>
+    @endif
+</div>

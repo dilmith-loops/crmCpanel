@@ -2,6 +2,7 @@
 
 namespace App\Http\Controllers;
 
+use App\Models\AttendanceLog;
 use App\Models\Deal;
 use App\Models\Department;
 use App\Models\Holiday;
@@ -76,7 +77,7 @@ class LateWorkController extends Controller
 
         // 1. My requests
         $myRequests = LateWorkRequest::where('user_id', $user->id)
-            ->with(['hod', 'decidedBy', 'department', 'pettyCashRequest'])
+            ->with(['user', 'hod', 'decidedBy', 'department', 'pettyCashRequest'])
             ->orderBy('created_at', 'desc')
             ->get();
 
@@ -255,6 +256,19 @@ class LateWorkController extends Controller
 
         $mealCategory = $expenseCategories->first(fn($c) => stripos($c->name, 'Meal') !== false) ?? $expenseCategories->first();
         $travelCategory = $expenseCategories->first(fn($c) => stripos($c->name, 'Travel') !== false || stripos($c->name, 'PickMe') !== false || stripos($c->name, 'Transport') !== false) ?? $expenseCategories->skip(1)->first();
+
+        // Preload attendance webhook logs for all displayed requests in a single query
+        $allDisplayedRequests = $myRequests
+            ->concat($pendingApprovals)
+            ->concat($recentDecided)
+            ->concat($logRequests)
+            ->concat($teamRequests)
+            ->unique('id')
+            ->values();
+        $attendanceMap = AttendanceLog::mapForRequests($allDisplayedRequests);
+        foreach ($allDisplayedRequests as $req) {
+            $req->setAttendanceLog($attendanceMap[$req->id] ?? null);
+        }
 
         return view('late-work.index', compact(
             'user',
@@ -1329,6 +1343,10 @@ class LateWorkController extends Controller
         }
 
         $requests = $query->get();
+        $attendanceMap = AttendanceLog::mapForRequests($requests);
+        foreach ($requests as $req) {
+            $req->setAttendanceLog($attendanceMap[$req->id] ?? null);
+        }
 
         $filename = "after-hours-" . ($month ?: 'all') . ".csv";
 
@@ -1348,6 +1366,9 @@ class LateWorkController extends Controller
                 'Reason',
                 'Start',
                 'Finish',
+                'Actual Clock In',
+                'Actual Clock Out',
+                'Attendance Verification',
                 'Meal Allowance',
                 'PickMe Ride',
                 'Lieu Leave',
@@ -1370,6 +1391,7 @@ class LateWorkController extends Controller
                 } elseif ($r->lieu === 'half') {
                     $lieuDisplay = 'Half day';
                 }
+                $att = $r->attendance_verification;
 
                 fputcsv($handle, [
                     $r->reference_number,
@@ -1383,6 +1405,9 @@ class LateWorkController extends Controller
                     $r->reason,
                     $r->start_time ?? '',
                     $r->finish_time,
+                    $att['effective_in'] ?? 'N/A',
+                    $att['effective_out'] ?? 'N/A',
+                    $att['label'],
                     $r->meal ? 'Yes' : 'No',
                     $r->taxi ? 'Yes' : 'No',
                     $lieuDisplay,

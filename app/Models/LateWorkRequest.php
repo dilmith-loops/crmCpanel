@@ -52,6 +52,225 @@ class LateWorkRequest extends Model
     ];
 
     /**
+     * Transient preloaded attendance log to avoid N+1 queries.
+     */
+    protected ?AttendanceLog $preloadedAttendanceLog = null;
+    protected bool $hasPreloadedAttendanceLog = false;
+
+    public function setAttendanceLog(?AttendanceLog $log): void
+    {
+        $this->preloadedAttendanceLog = $log;
+        $this->hasPreloadedAttendanceLog = true;
+    }
+
+    public function getMatchedAttendanceLogAttribute(): ?AttendanceLog
+    {
+        if ($this->hasPreloadedAttendanceLog) {
+            return $this->preloadedAttendanceLog;
+        }
+
+        $log = AttendanceLog::findForLateWorkRequest($this);
+        $this->setAttendanceLog($log);
+
+        return $log;
+    }
+
+    /**
+     * Compare this late work request against actual attendance clock-in/clock-out times.
+     *
+     * @return array<string, mixed>
+     */
+    public function getAttendanceVerificationAttribute(): array
+    {
+        $log = $this->matched_attendance_log;
+
+        if (!$log) {
+            return [
+                'status' => 'unavailable',
+                'verified' => null,
+                'label' => 'Data Not Available',
+                'summary' => $this->is_wfh
+                    ? 'Attendance data is not available (WFH)'
+                    : 'Attendance data is not available',
+                'log' => null,
+                'clock_in' => null,
+                'clock_out' => null,
+                'clock_in_2' => null,
+                'clock_out_2' => null,
+                'effective_in' => null,
+                'effective_out' => null,
+                'late' => null,
+                'pr_ab' => null,
+                'day_type' => null,
+            ];
+        }
+
+        $in1 = AttendanceLog::formatTimeDisplay($log->clock_in);
+        $out1 = AttendanceLog::formatTimeDisplay($log->clock_out);
+        $in2 = AttendanceLog::formatTimeDisplay($log->clock_in_2);
+        $out2 = AttendanceLog::formatTimeDisplay($log->clock_out_2);
+
+        $effectiveInRaw = $log->effective_clock_in;
+        $effectiveOutRaw = $log->effective_clock_out;
+        $effectiveInFormatted = AttendanceLog::formatTimeDisplay($effectiveInRaw);
+        $effectiveOutFormatted = AttendanceLog::formatTimeDisplay($effectiveOutRaw);
+        $lateDisplay = AttendanceLog::isValidPunchTime($log->late_duration) ? trim((string) $log->late_duration) : null;
+
+        $base = [
+            'log' => $log,
+            'clock_in' => $in1,
+            'clock_out' => $out1,
+            'clock_in_2' => $in2,
+            'clock_out_2' => $out2,
+            'effective_in' => $effectiveInFormatted,
+            'effective_out' => $effectiveOutFormatted,
+            'late' => $lateDisplay,
+            'pr_ab' => $log->pr_ab,
+            'day_type' => $log->day_type,
+        ];
+
+        if ($log->isAbsent() && !$effectiveInRaw && !$effectiveOutRaw) {
+            return $base + [
+                'status' => 'unverified',
+                'verified' => false,
+                'label' => 'Not Verified',
+                'summary' => 'Marked Absent (Ab) in attendance log',
+            ];
+        }
+
+        if (!$effectiveOutRaw) {
+            return $base + [
+                'status' => 'unverified',
+                'verified' => false,
+                'label' => 'Not Verified',
+                'summary' => $effectiveInFormatted
+                    ? "Clocked in at {$effectiveInFormatted}, but clock-out punch is missing"
+                    : 'Clock-in / clock-out times not recorded',
+            ];
+        }
+
+        $inMin = $effectiveInRaw ? self::parseClockTimeMinutes($effectiveInRaw, false, null) : null;
+        $outMin = self::parseClockTimeMinutes($effectiveOutRaw, false, $inMin);
+
+        if ($outMin === null) {
+            return $base + [
+                'status' => 'unavailable',
+                'verified' => null,
+                'label' => 'Data Not Available',
+                'summary' => 'Attendance clock-out time could not be parsed',
+            ];
+        }
+
+        $reqFinishFormatted = $this->finish_time ? date('g:i A', strtotime($this->finish_time)) : '';
+        $reqStartFormatted = $this->start_time ? date('g:i A', strtotime($this->start_time)) : '';
+
+        if ($this->type === 'late') {
+            $reqFinishMin = $this->finish_time ? self::parseClockTimeMinutes($this->finish_time, true, null) : null;
+            if ($reqFinishMin === null) {
+                return $base + [
+                    'status' => 'unavailable',
+                    'verified' => null,
+                    'label' => 'Data Not Available',
+                    'summary' => 'Requested finish time missing',
+                ];
+            }
+
+            if ($outMin >= $reqFinishMin) {
+                return $base + [
+                    'status' => 'verified',
+                    'verified' => true,
+                    'label' => 'Verified',
+                    'summary' => "Clocked out at {$effectiveOutFormatted} (meets requested {$reqFinishFormatted})",
+                ];
+            }
+
+            $diff = $reqFinishMin - $outMin;
+            $diffHours = intdiv($diff, 60);
+            $diffMins = $diff % 60;
+            $diffText = trim(($diffHours > 0 ? "{$diffHours}h " : '') . ($diffMins > 0 ? "{$diffMins}m" : ''));
+
+            return $base + [
+                'status' => 'unverified',
+                'verified' => false,
+                'label' => 'Not Verified',
+                'summary' => "Clocked out at {$effectiveOutFormatted} ({$diffText} earlier than requested {$reqFinishFormatted})",
+            ];
+        }
+
+        // Weekend / Public Holiday verification
+        if ($inMin === null) {
+            return $base + [
+                'status' => 'unverified',
+                'verified' => false,
+                'label' => 'Not Verified',
+                'summary' => "Clock-in punch missing (clocked out at {$effectiveOutFormatted})",
+            ];
+        }
+
+        $reqStartMin = $this->start_time ? self::parseClockTimeMinutes($this->start_time, false, null) : null;
+        $reqFinishMin = $this->finish_time ? self::parseClockTimeMinutes($this->finish_time, false, $reqStartMin) : null;
+
+        if ($reqStartMin === null || $reqFinishMin === null) {
+            return $base + [
+                'status' => 'unavailable',
+                'verified' => null,
+                'label' => 'Data Not Available',
+                'summary' => 'Requested shift times missing',
+            ];
+        }
+
+        $reqDuration = $reqFinishMin - $reqStartMin;
+        $actualDuration = $outMin - $inMin;
+
+        if ($outMin >= $reqFinishMin && ($inMin <= $reqStartMin || $actualDuration >= $reqDuration)) {
+            return $base + [
+                'status' => 'verified',
+                'verified' => true,
+                'label' => 'Verified',
+                'summary' => "Clocked {$effectiveInFormatted} – {$effectiveOutFormatted} (meets requested {$reqStartFormatted} – {$reqFinishFormatted})",
+            ];
+        }
+
+        return $base + [
+            'status' => 'unverified',
+            'verified' => false,
+            'label' => 'Not Verified',
+            'summary' => "Clocked {$effectiveInFormatted} – {$effectiveOutFormatted} (requested {$reqStartFormatted} – {$reqFinishFormatted})",
+        ];
+    }
+
+    /**
+     * Parse an HH:MM string into minutes from 00:00, optionally handling late-night after-midnight rollovers.
+     */
+    protected static function parseClockTimeMinutes(string $time, bool $normalizeLateWork12h = false, ?int $referenceInMinutes = null): ?int
+    {
+        $parts = explode(':', trim($time));
+        if (count($parts) < 2 || !is_numeric($parts[0]) || !is_numeric($parts[1])) {
+            return null;
+        }
+
+        $h = (int) $parts[0];
+        $m = (int) $parts[1];
+
+        if ($normalizeLateWork12h) {
+            if ($h >= 9 && $h <= 11) {
+                $h += 12;
+            }
+            if ($h <= 8) {
+                $h += 24;
+            }
+            return $h * 60 + $m;
+        }
+
+        $mins = $h * 60 + $m;
+        if ($referenceInMinutes !== null && $mins < $referenceInMinutes && $h <= 8) {
+            $mins += 24 * 60;
+        }
+
+        return $mins;
+    }
+
+    /**
      * Get a human-readable label for lieu leave entitlement.
      */
     public function getLieuLabelAttribute(): ?string

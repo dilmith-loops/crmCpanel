@@ -203,12 +203,15 @@
                     @foreach($users as $user)
                         @php
                             $displayRole = in_array($user->role, ['Finance Admin', 'Super Admin']) ? 'Finance Admin' : $user->role;
-                            $searchBlob = strtolower($user->name . ' ' . $user->email . ' ' . $displayRole . ' ' . ($user->department ?: '') . ' ' . ($user->supervisor ? $user->supervisor->name : ''));
+                            $searchBlob = strtolower($user->name . ' ' . $user->email . ' ' . $displayRole . ' ' . ($user->department ?: '') . ' ' . ($user->attendance_user_id ?: '') . ' ' . ($user->supervisor ? $user->supervisor->name : ''));
                         @endphp
                         <tr x-show="matches('{{ $displayRole }}', {{ json_encode($searchBlob) }})"
                             class="hover:bg-gray-50/80 transition-colors">
                             <td class="px-6 py-4 whitespace-nowrap text-sm font-semibold text-gray-900">
-                                {{ $user->name }}
+                                <div>{{ $user->name }}</div>
+                                @if($user->attendance_user_id)
+                                    <div class="text-[11px] font-mono font-normal text-gray-400">Att ID: {{ $user->attendance_user_id }}</div>
+                                @endif
                             </td>
                             <td class="px-6 py-4 whitespace-nowrap text-sm text-gray-500">
                                 {{ $user->email }}

@@ -1274,6 +1274,9 @@
                             @endif
                         </div>
 
+                        <!-- Actual Attendance Verification -->
+                        @include('late-work.partials.attendance-verification', ['lateWorkRequest' => $req])
+
                         <!-- Reason -->
                         @if($req->reason)
                             <p class="text-xs sm:text-sm text-[#1A1E2C] leading-relaxed break-words bg-[#F4F5F8] p-2.5 rounded-lg border border-[#D9DCE5]">
@@ -1448,6 +1451,9 @@
                             @endif
                         </div>
 
+                        <!-- Actual Attendance Verification -->
+                        @include('late-work.partials.attendance-verification', ['lateWorkRequest' => $r])
+
                         <!-- Reason -->
                         @if($r->reason)
                             <div class="bg-[#F4F5F8] p-3 rounded-lg border border-[#D9DCE5] text-xs sm:text-sm text-[#1A1E2C] leading-relaxed">
@@ -1543,6 +1549,14 @@
                             </div>
 
                             <div class="flex items-center gap-2">
+                                @php $decidedAtt = $r->attendance_verification; @endphp
+                                <span class="px-2 py-0.5 rounded-full text-[10px] font-bold {{ $decidedAtt['status'] === 'verified' ? 'bg-emerald-100 text-emerald-800' : ($decidedAtt['status'] === 'unverified' ? 'bg-rose-100 text-rose-800' : 'bg-slate-100 text-slate-600') }}"
+                                      title="{{ $decidedAtt['summary'] }}">
+                                    {{ $decidedAtt['label'] }}
+                                    @if(!empty($decidedAtt['effective_in']) || !empty($decidedAtt['effective_out']))
+                                        ({{ $decidedAtt['effective_in'] ?? '—' }} – {{ $decidedAtt['effective_out'] ?? '—' }})
+                                    @endif
+                                </span>
                                 @if($r->hod_note)
                                     <span class="text-[#5D6375] italic max-w-xs truncate">"{{ $r->hod_note }}"</span>
                                 @endif
@@ -1773,6 +1787,9 @@
                                 <span class="lw-tag warn">After 3 PM cutoff</span>
                             @endif
                         </div>
+
+                        <!-- Actual Attendance Verification -->
+                        @include('late-work.partials.attendance-verification', ['lateWorkRequest' => $r])
 
                         <!-- Reason -->
                         @if($r->reason)
@@ -2006,6 +2023,9 @@
                             @if($r->lieu) <span class="lw-tag">Lieu: {{ $r->lieu_label }}</span> @endif
                             @if($r->is_after_3pm) <span class="lw-tag warn">After 3 PM</span> @endif
                         </div>
+
+                        <!-- Actual Attendance Verification -->
+                        @include('late-work.partials.attendance-verification', ['lateWorkRequest' => $r])
 
                         @if($r->reason)
                             <p class="text-xs text-[#1A1E2C]">{{ $r->reason }}</p>

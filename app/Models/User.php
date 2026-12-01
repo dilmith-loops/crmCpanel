@@ -48,6 +48,7 @@ class User extends Authenticatable
         'role',
         'supervisor_id',
         'department',
+        'attendance_user_id',
     ];
 
     /**

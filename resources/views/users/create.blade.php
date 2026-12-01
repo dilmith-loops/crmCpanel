@@ -120,6 +120,18 @@
                             @error('department') <p class="mt-2 text-sm text-red-600"><i
                             class="fas fa-exclamation-circle mr-1"></i>{{ $message }}</p> @enderror
                         </div>
+
+                        <div>
+                            <label for="attendance_user_id" class="block text-sm font-semibold text-gray-700 mb-2">
+                                <i class="fas fa-fingerprint text-brand-purple mr-2"></i>Attendance System User ID
+                            </label>
+                            <input type="text" name="attendance_user_id" id="attendance_user_id" value="{{ old('attendance_user_id') }}"
+                                class="w-full px-4 py-3 rounded-lg border-2 border-gray-200 focus:border-brand-purple focus:ring-2 focus:ring-brand-purple/20 transition-all"
+                                placeholder="e.g. 000207 (Optional)">
+                            <p class="mt-1 text-xs text-gray-500">Used to match biometric/attendance webhook punches for Late Work verification.</p>
+                            @error('attendance_user_id') <p class="mt-2 text-sm text-red-600"><i
+                            class="fas fa-exclamation-circle mr-1"></i>{{ $message }}</p> @enderror
+                        </div>
                     </div>
                 </div>
 
