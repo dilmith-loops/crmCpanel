@@ -53,6 +53,7 @@ class AttHubService
                 $response = Http::withToken($token)
                     ->acceptJson()
                     ->timeout(15)
+                    ->retry(2, 300, null, false)
                     ->get($this->getBaseUrl() . '/employees', [
                         'page' => $page,
                         'per_page' => 200,
@@ -62,7 +63,7 @@ class AttHubService
                     return [
                         'success' => false,
                         'employees' => [],
-                        'message' => 'AttHub employees API returned HTTP ' . $response->status(),
+                        'message' => $this->formatApiError('employees', $response, ['page' => $page]),
                     ];
                 }
 
@@ -154,13 +155,13 @@ class AttHubService
         try {
             $allPunches = [];
             $page = 1;
-            $maxPages = 20;
+            $maxPages = 50;
 
             do {
                 $query = [
                     'from' => $fromDate,
                     'to' => $toDate,
-                    'per_page' => 500,
+                    'per_page' => 200,
                     'page' => $page,
                 ];
                 if (!empty($attendanceUserId)) {
@@ -170,6 +171,7 @@ class AttHubService
                 $response = Http::withToken($token)
                     ->acceptJson()
                     ->timeout(20)
+                    ->retry(2, 300, null, false)
                     ->get($this->getBaseUrl() . '/attendance', $query);
 
                 if (!$response->successful()) {
@@ -177,7 +179,7 @@ class AttHubService
                         'success' => false,
                         'raw_punches' => 0,
                         'days_synced' => 0,
-                        'message' => 'AttHub attendance API returned HTTP ' . $response->status(),
+                        'message' => $this->formatApiError('attendance', $response, $query),
                     ];
                 }
 
@@ -394,5 +396,37 @@ class AttHubService
             'message' => "Refetched {$totalDaysSynced} attendance day(s) ({$totalRawPunches} punch(es)) across " . $dates->count() . " request date(s)"
                 . ($linkedUsers > 0 ? " and mapped {$linkedUsers} employee ID(s)." : '.'),
         ];
+    }
+
+    /**
+     * Log failed AttHub API response details and return a concise, actionable error message.
+     */
+    protected function formatApiError(string $endpointLabel, \Illuminate\Http\Client\Response $response, array $context = []): string
+    {
+        $status = $response->status();
+        $body = $response->body();
+        $jsonMessage = null;
+
+        try {
+            $json = $response->json();
+            if (is_array($json) && !empty($json['message'])) {
+                $jsonMessage = trim((string) $json['message']);
+            }
+        } catch (\Throwable $e) {
+            $jsonMessage = null;
+        }
+
+        Log::warning("AttHub {$endpointLabel} API error (HTTP {$status})", [
+            'status' => $status,
+            'context' => $context,
+            'body' => mb_substr((string) $body, 0, 1000),
+        ]);
+
+        $msg = "AttHub {$endpointLabel} API returned HTTP {$status}";
+        if ($jsonMessage) {
+            $msg .= ': ' . mb_substr($jsonMessage, 0, 160);
+        }
+
+        return $msg;
     }
 }
