@@ -216,6 +216,7 @@ Route::middleware(['auth'])->group(function () {
     Route::delete('/late-work/{lateWorkRequest}', [LateWorkController::class, 'destroy'])->name('late-work.destroy');
     Route::get('/late-work/export-csv', [LateWorkController::class, 'exportCsv'])->name('late-work.export-csv');
     Route::post('/late-work/sync-attendance', [LateWorkController::class, 'syncAttendance'])->name('late-work.sync-attendance');
+    Route::post('/late-work/{lateWorkRequest}/refetch-attendance', [LateWorkController::class, 'refetchAttendance'])->name('late-work.refetch-attendance');
     Route::post('/late-work/setup', [LateWorkController::class, 'saveSetup'])->name('late-work.save-setup');
     Route::post('/late-work/holidays', [LateWorkController::class, 'saveHoliday'])->name('late-work.holidays.save');
     Route::post('/late-work/holidays/toggle', [LateWorkController::class, 'toggleHoliday'])->name('late-work.holidays.toggle');

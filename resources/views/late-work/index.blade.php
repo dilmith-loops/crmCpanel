@@ -1163,6 +1163,20 @@
                 </button>
             </div>
         @else
+            <div class="flex flex-wrap items-center justify-between gap-2 bg-white border border-[#D9DCE5] rounded-xl px-4 py-3 shadow-2xs">
+                <div>
+                    <h2 class="text-sm font-bold text-[#1A1E2C] lw-title">My Late &amp; Weekend Requests</h2>
+                    <p class="text-[11px] text-[#5D6375]">Refetch actual clock-in/clock-out times for your request dates.</p>
+                </div>
+                <form action="{{ route('late-work.sync-attendance') }}" method="POST" class="inline">
+                    @csrf
+                    <input type="hidden" name="tab" value="mine">
+                    <button type="submit"
+                            class="bg-white border border-[#D9DCE5] hover:border-[#B86A00] text-[#1A1E2C] font-semibold text-xs py-1.5 px-3 rounded-lg transition flex items-center gap-1.5 shadow-xs cursor-pointer">
+                        <i class="fas fa-sync-alt text-[#B86A00]"></i> Refetch Clocking Data
+                    </button>
+                </form>
+            </div>
             <div class="space-y-3">
                 @foreach($myRequests as $req)
                     <article class="lw-card p-4 sm:p-5 flex flex-col gap-3">
@@ -1275,7 +1289,7 @@
                         </div>
 
                         <!-- Actual Attendance Verification -->
-                        @include('late-work.partials.attendance-verification', ['lateWorkRequest' => $req])
+                        @include('late-work.partials.attendance-verification', ['lateWorkRequest' => $req, 'tab' => 'mine'])
 
                         <!-- Reason -->
                         @if($req->reason)
@@ -1355,16 +1369,14 @@
                 <h2 class="text-lg font-bold text-[#1A1E2C] lw-title">Pending Approvals</h2>
                 <p class="text-xs text-[#5D6375]">Review requests submitted by your team members for late work and weekend shifts.</p>
             </div>
-            @if(!empty($attHubConfigured))
-                <form action="{{ route('late-work.sync-attendance') }}" method="POST" class="inline">
-                    @csrf
-                    <input type="hidden" name="tab" value="approve">
-                    <button type="submit"
-                            class="bg-white border border-[#D9DCE5] hover:border-[#B86A00] text-[#1A1E2C] font-semibold text-xs py-2 px-3 rounded-lg transition flex items-center gap-1.5 shadow-sm cursor-pointer">
-                        <i class="fas fa-sync-alt text-[#B86A00]"></i> Sync Attendance
-                    </button>
-                </form>
-            @endif
+            <form action="{{ route('late-work.sync-attendance') }}" method="POST" class="inline">
+                @csrf
+                <input type="hidden" name="tab" value="approve">
+                <button type="submit"
+                        class="bg-white border border-[#D9DCE5] hover:border-[#B86A00] text-[#1A1E2C] font-semibold text-xs py-2 px-3 rounded-lg transition flex items-center gap-1.5 shadow-sm cursor-pointer">
+                    <i class="fas fa-sync-alt text-[#B86A00]"></i> Refetch Clocking Data
+                </button>
+            </form>
         </div>
 
         @if($pendingApprovals->isEmpty())
@@ -1464,7 +1476,7 @@
                         </div>
 
                         <!-- Actual Attendance Verification -->
-                        @include('late-work.partials.attendance-verification', ['lateWorkRequest' => $r])
+                        @include('late-work.partials.attendance-verification', ['lateWorkRequest' => $r, 'tab' => 'approve'])
 
                         <!-- Reason -->
                         @if($r->reason)
@@ -1615,17 +1627,15 @@
                     </p>
                 </div>
                 <div class="flex items-center gap-2">
-                    @if(!empty($attHubConfigured))
-                        <form action="{{ route('late-work.sync-attendance') }}" method="POST" class="inline">
-                            @csrf
-                            <input type="hidden" name="tab" value="team">
-                            <input type="hidden" name="month" value="{{ $teamMonth }}">
-                            <button type="submit"
-                                    class="bg-white border border-[#D9DCE5] hover:border-[#B86A00] text-[#1A1E2C] font-semibold text-xs py-1.5 px-3 rounded-lg transition flex items-center gap-1.5 shadow-xs cursor-pointer">
-                                <i class="fas fa-sync-alt text-[#B86A00]"></i> Sync Attendance
-                            </button>
-                        </form>
-                    @endif
+                    <form action="{{ route('late-work.sync-attendance') }}" method="POST" class="inline">
+                        @csrf
+                        <input type="hidden" name="tab" value="team">
+                        <input type="hidden" name="month" value="{{ $teamMonth }}">
+                        <button type="submit"
+                                class="bg-white border border-[#D9DCE5] hover:border-[#B86A00] text-[#1A1E2C] font-semibold text-xs py-1.5 px-3 rounded-lg transition flex items-center gap-1.5 shadow-xs cursor-pointer">
+                            <i class="fas fa-sync-alt text-[#B86A00]"></i> Refetch Clocking Data
+                        </button>
+                    </form>
                     <span class="text-xs text-[#5D6375] bg-[#F4F5F8] px-3 py-1.5 rounded-lg border border-[#D9DCE5]">
                         <i class="fas fa-user-shield text-[#B86A00] mr-1"></i> HOD: <strong>{{ $user->name }}</strong>
                     </span>
@@ -1812,7 +1822,7 @@
                         </div>
 
                         <!-- Actual Attendance Verification -->
-                        @include('late-work.partials.attendance-verification', ['lateWorkRequest' => $r])
+                        @include('late-work.partials.attendance-verification', ['lateWorkRequest' => $r, 'tab' => 'team', 'month' => $teamMonth])
 
                         <!-- Reason -->
                         @if($r->reason)
@@ -1936,23 +1946,24 @@
                 </div>
             </form>
 
-            @if(!empty($attHubConfigured))
-                <div class="flex flex-wrap items-center justify-between gap-2 pt-2 border-t border-[#D9DCE5]/70">
-                    <span class="text-[11px] text-[#5D6375]">
-                        <i class="fas fa-fingerprint text-[#B86A00] mr-1"></i>
-                        Attendance verification syncs from AttHub &amp; webhook punches.
-                    </span>
-                    <form action="{{ route('late-work.sync-attendance') }}" method="POST" class="inline">
-                        @csrf
-                        <input type="hidden" name="tab" value="log">
-                        <input type="hidden" name="month" value="{{ $filterMonth }}">
-                        <button type="submit"
-                                class="bg-white border border-[#D9DCE5] hover:border-[#B86A00] text-[#1A1E2C] font-semibold text-xs py-1.5 px-3 rounded-lg transition flex items-center gap-1.5 shadow-xs cursor-pointer">
-                            <i class="fas fa-sync-alt text-[#B86A00]"></i> Sync AttHub ({{ $filterMonth ?: 'Last 30d' }})
-                        </button>
-                    </form>
-                </div>
-            @endif
+            <div class="flex flex-wrap items-center justify-between gap-2 pt-2 border-t border-[#D9DCE5]/70">
+                <span class="text-[11px] text-[#5D6375]">
+                    <i class="fas fa-fingerprint text-[#B86A00] mr-1"></i>
+                    Refetch actual clock-in / clock-out times from AttHub according to the filtered late work requests.
+                </span>
+                <form action="{{ route('late-work.sync-attendance') }}" method="POST" class="inline">
+                    @csrf
+                    <input type="hidden" name="tab" value="log">
+                    <input type="hidden" name="month" value="{{ $filterMonth }}">
+                    <input type="hidden" name="dept" value="{{ $filterDept }}">
+                    <input type="hidden" name="status" value="{{ $filterStatus }}">
+                    <input type="hidden" name="type" value="{{ $filterType }}">
+                    <button type="submit"
+                            class="bg-white border border-[#D9DCE5] hover:border-[#B86A00] text-[#1A1E2C] font-semibold text-xs py-1.5 px-3 rounded-lg transition flex items-center gap-1.5 shadow-xs cursor-pointer">
+                        <i class="fas fa-sync-alt text-[#B86A00]"></i> Refetch Clocking Data
+                    </button>
+                </form>
+            </div>
 
             <!-- Metrics / Counters Bar -->
             <div class="pt-3 border-t border-[#D9DCE5] grid grid-cols-2 sm:grid-cols-3 md:grid-cols-6 gap-3">
@@ -2066,7 +2077,14 @@
                         </div>
 
                         <!-- Actual Attendance Verification -->
-                        @include('late-work.partials.attendance-verification', ['lateWorkRequest' => $r])
+                        @include('late-work.partials.attendance-verification', [
+                            'lateWorkRequest' => $r,
+                            'tab' => 'log',
+                            'month' => $filterMonth,
+                            'dept' => $filterDept,
+                            'filterStatus' => $filterStatus,
+                            'type' => $filterType,
+                        ])
 
                         @if($r->reason)
                             <p class="text-xs text-[#1A1E2C]">{{ $r->reason }}</p>

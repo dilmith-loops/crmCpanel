@@ -1,6 +1,7 @@
 @php
     $att = $lateWorkRequest->attendance_verification;
     $status = $att['status'] ?? 'unavailable';
+    $refetchTab = $tab ?? 'mine';
 
     $boxClasses = match ($status) {
         'verified' => 'bg-emerald-50/80 border-emerald-200 text-emerald-950',
@@ -31,23 +32,43 @@
             <span class="font-medium">{{ $att['summary'] }}</span>
         </div>
 
-        @if(!empty($att['pr_ab']) || !empty($lateWorkRequest->user?->employee_number))
-            <div class="flex items-center gap-1.5">
-                @if(!empty($lateWorkRequest->user?->employee_number))
-                    <span class="text-[10px] font-mono font-semibold px-1.5 py-0.5 rounded bg-white/80 border border-black/10 text-[#5D6375]">
-                        Emp #{{ $lateWorkRequest->user->employee_number }}
-                    </span>
+        <div class="flex flex-wrap items-center gap-1.5">
+            @if(!empty($lateWorkRequest->user?->employee_number))
+                <span class="text-[10px] font-mono font-semibold px-1.5 py-0.5 rounded bg-white/80 border border-black/10 text-[#5D6375]">
+                    Emp #{{ $lateWorkRequest->user->employee_number }}
+                </span>
+            @endif
+            @if(!empty($att['pr_ab']))
+                <span class="text-[10px] font-bold uppercase px-1.5 py-0.5 rounded bg-white/80 border border-black/10 text-[#1A1E2C]">
+                    {{ $att['pr_ab'] }}
+                    @if(!empty($att['day_type']))
+                        · {{ $att['day_type'] }}
+                    @endif
+                </span>
+            @endif
+            <form action="{{ route('late-work.refetch-attendance', $lateWorkRequest) }}" method="POST" class="inline">
+                @csrf
+                <input type="hidden" name="tab" value="{{ $refetchTab }}">
+                @if(!empty($month))
+                    <input type="hidden" name="month" value="{{ $month }}">
                 @endif
-                @if(!empty($att['pr_ab']))
-                    <span class="text-[10px] font-bold uppercase px-1.5 py-0.5 rounded bg-white/80 border border-black/10 text-[#1A1E2C]">
-                        {{ $att['pr_ab'] }}
-                        @if(!empty($att['day_type']))
-                            · {{ $att['day_type'] }}
-                        @endif
-                    </span>
+                @if(!empty($dept))
+                    <input type="hidden" name="dept" value="{{ $dept }}">
                 @endif
-            </div>
-        @endif
+                @if(!empty($filterStatus))
+                    <input type="hidden" name="status" value="{{ $filterStatus }}">
+                @endif
+                @if(!empty($type))
+                    <input type="hidden" name="type" value="{{ $type }}">
+                @endif
+                <button type="submit"
+                        title="Refetch actual clocking data for {{ $lateWorkRequest->date ? $lateWorkRequest->date->format('d M Y') : 'this request' }}"
+                        class="inline-flex items-center gap-1 px-2 py-0.5 rounded-md text-[11px] font-semibold bg-white hover:bg-[#FBEBD2]/60 text-[#1A1E2C] border border-[#D9DCE5] hover:border-[#B86A00] transition cursor-pointer shadow-2xs">
+                    <i class="fas fa-sync-alt text-[10px] text-[#B86A00]"></i>
+                    <span>Refetch</span>
+                </button>
+            </form>
+        </div>
     </div>
 
     @if($status !== 'unavailable')

@@ -550,4 +550,93 @@ class AttendanceWebhookTest extends TestCase
             ->assertSee('9:57 PM')
             ->assertSee('Emp #132');
     }
+
+    public function test_per_request_and_tab_refetch_buttons_fetch_clocking_data_according_to_requests(): void
+    {
+        $dept = Department::firstOrCreate(
+            ['name' => 'Creative'],
+            ['group' => 'SBU', 'status' => 'active']
+        );
+
+        $staff = User::factory()->create([
+            'name' => 'Arosh Fernando',
+            'email' => 'arosh@test.com',
+            'role' => 'Staff',
+            'department' => 'Creative',
+            'employee_number' => '111',
+        ]);
+
+        $otherStaff = User::factory()->create([
+            'name' => 'Other User',
+            'email' => 'other@test.com',
+            'role' => 'Staff',
+            'department' => 'Creative',
+        ]);
+
+        // Request dated > 30 days ago (2026-10-15)
+        $req = LateWorkRequest::create([
+            'reference_number' => 'LW-2026-0200',
+            'user_id' => $staff->id,
+            'department_id' => $dept->id,
+            'department_name' => $dept->name,
+            'type' => 'late',
+            'date' => '2026-10-15',
+            'job_number' => 'JOB-777',
+            'finish_time' => '21:00',
+            'status' => 'pending',
+        ]);
+
+        Setting::set('atthub_base_url', 'https://uat.loopsintegrated.co/atthub/api', 'integrations');
+        Setting::set('atthub_api_token', 'test_token_refetch', 'integrations');
+
+        Http::fake([
+            'https://uat.loopsintegrated.co/atthub/api/attendance*' => Http::response([
+                'data' => [
+                    [
+                        'id' => 9001,
+                        'user_id' => '111',
+                        'employee_name' => 'Arosh',
+                        'punch_state' => 'CHECK IN',
+                        'punch_time' => '2026-10-15 09:10:00',
+                    ],
+                    [
+                        'id' => 9002,
+                        'user_id' => '111',
+                        'employee_name' => 'Arosh',
+                        'punch_state' => 'CHECK OUT',
+                        'punch_time' => '2026-10-15 21:40:00',
+                    ],
+                ],
+                'meta' => ['total' => 2, 'per_page' => 500, 'current_page' => 1, 'last_page' => 1],
+            ], 200),
+        ]);
+
+        // Another staff member cannot refetch someone else's request
+        $this->actingAs($otherStaff)
+            ->post(route('late-work.refetch-attendance', $req))
+            ->assertStatus(403);
+
+        // Request owner clicks per-request Refetch button
+        $this->actingAs($staff)
+            ->post(route('late-work.refetch-attendance', $req), ['tab' => 'mine'])
+            ->assertRedirect(route('late-work.index', ['tab' => 'mine']));
+
+        Http::assertSent(function ($request) {
+            return str_contains($request->url(), '/atthub/api/attendance')
+                && ($request['from'] ?? null) === '2026-10-15'
+                && ($request['to'] ?? null) === '2026-10-15';
+        });
+
+        $att = $req->fresh()->attendance_verification;
+        $this->assertSame('verified', $att['status']);
+        $this->assertSame('9:10 AM', $att['clock_in']);
+        $this->assertSame('9:40 PM', $att['clock_out']);
+
+        // Confirm Refetch buttons render in My Requests
+        $this->actingAs($staff)
+            ->get(route('late-work.index', ['tab' => 'mine']))
+            ->assertStatus(200)
+            ->assertSee('Refetch Clocking Data')
+            ->assertSee(route('late-work.refetch-attendance', $req));
+    }
 }

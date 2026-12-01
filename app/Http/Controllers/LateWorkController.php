@@ -1691,12 +1691,49 @@ class LateWorkController extends Controller
     }
 
     /**
-     * Manually sync employees and attendance punches from AttHub API.
+     * Refetch clocking data from AttHub for a specific LateWorkRequest (by its date & user).
+     */
+    public function refetchAttendance(Request $request, LateWorkRequest $lateWorkRequest, AttHubService $attHub)
+    {
+        $user = auth()->user();
+        $isAuthorized = (int) $lateWorkRequest->user_id === (int) $user->id
+            || $lateWorkRequest->canApprove($user)
+            || $user->canViewLateWorkLog()
+            || $user->isManagement()
+            || $user->hasAdminPrivileges();
+
+        if (!$isAuthorized) {
+            abort(403, 'Unauthorized');
+        }
+
+        $result = $attHub->syncForLateWorkRequest($lateWorkRequest);
+
+        if ($request->wantsJson()) {
+            return response()->json($result, $result['success'] ? 200 : 422);
+        }
+
+        $tab = $request->input('tab', 'mine');
+        $redirectParams = array_filter([
+            'tab' => $tab,
+            'month' => $request->input('month'),
+            'dept' => $request->input('dept'),
+            'status' => $request->input('status'),
+            'type' => $request->input('type'),
+        ], fn ($v) => $v !== null && $v !== '');
+
+        return redirect()->route('late-work.index', $redirectParams)
+            ->with($result['success'] ? 'success' : 'error', $result['message']);
+    }
+
+    /**
+     * Manually refetch clocking data from AttHub according to the late work requests on the active tab.
      */
     public function syncAttendance(Request $request, AttHubService $attHub)
     {
         $user = auth()->user();
-        if (!$user->canViewLateWorkLog() && $user->role !== 'HOD' && !$user->isManagement() && !$user->hasAdminPrivileges()) {
+        $tab = $request->input('tab', 'log');
+
+        if ($tab !== 'mine' && !$user->canViewLateWorkLog() && $user->role !== 'HOD' && !$user->isManagement() && !$user->hasAdminPrivileges()) {
             abort(403, 'Unauthorized');
         }
 
@@ -1704,27 +1741,83 @@ class LateWorkController extends Controller
             return redirect()->back()->with('error', 'AttHub API token is not configured. Please add it in Settings → Webhook.');
         }
 
-        $empResult = $attHub->syncEmployees();
-
         $month = trim((string) $request->input('month', ''));
-        if ($month !== '' && preg_match('/^\d{4}-\d{2}$/', $month)) {
+
+        // Gather the exact LateWorkRequests corresponding to the current view/tab
+        if ($tab === 'mine') {
+            $requestsToSync = LateWorkRequest::where('user_id', $user->id)->get();
+        } elseif ($tab === 'approve') {
+            $requestsToSync = LateWorkRequest::where('status', 'pending')
+                ->with(['user', 'department'])
+                ->get()
+                ->filter(fn ($r) => $r->canApprove($user))
+                ->values();
+        } elseif ($tab === 'team') {
+            $hodDeptIds = Department::whereJsonContains('hod_ids', $user->id)
+                ->orWhereJsonContains('hod_ids', (string) $user->id)
+                ->orWhere('name', $user->department)
+                ->pluck('id')
+                ->toArray();
+
+            $teamQuery = LateWorkRequest::where(function ($q) use ($user, $hodDeptIds) {
+                $q->where('hod_id', $user->id)
+                  ->orWhere('department_name', $user->department)
+                  ->orWhereHas('user', function ($u) use ($user) {
+                      $u->where('supervisor_id', $user->id)
+                        ->orWhere('department', $user->department);
+                  });
+                if (!empty($hodDeptIds)) {
+                    $q->orWhereIn('department_id', $hodDeptIds);
+                }
+            });
+            if ($month !== '') {
+                $teamQuery->where('date', 'like', $month . '%');
+            }
+            $requestsToSync = $teamQuery->get();
+        } else {
+            $logQuery = LateWorkRequest::query();
+            if ($month !== '') {
+                $logQuery->where('date', 'like', $month . '%');
+            }
+            if ($request->filled('dept')) {
+                $logQuery->where('department_id', $request->input('dept'));
+            }
+            if ($request->filled('status')) {
+                $logQuery->where('status', $request->input('status'));
+            }
+            if ($request->filled('type')) {
+                $logQuery->where('type', $request->input('type'));
+            }
+            $requestsToSync = $logQuery->get();
+        }
+
+        if ($requestsToSync->isNotEmpty()) {
+            $result = $attHub->syncForRequests($requestsToSync);
+        } elseif ($month !== '' && preg_match('/^\d{4}-\d{2}$/', $month)) {
+            $empResult = $attHub->syncEmployees();
             $fromDate = Carbon::createFromFormat('Y-m', $month)->startOfMonth()->format('Y-m-d');
             $toDate = Carbon::createFromFormat('Y-m', $month)->endOfMonth()->format('Y-m-d');
+            $result = $attHub->syncAttendance($fromDate, $toDate);
+            if ($result['success'] && ($empResult['linked_users'] ?? 0) > 0) {
+                $result['message'] .= " ({$empResult['linked_users']} employee ID(s) mapped.)";
+            }
         } else {
-            $fromDate = now()->subDays(30)->format('Y-m-d');
-            $toDate = now()->format('Y-m-d');
+            $result = [
+                'success' => true,
+                'message' => 'No late work requests found to refetch clocking data for.',
+            ];
         }
 
-        $attResult = $attHub->syncAttendance($fromDate, $toDate);
-
-        if (!$attResult['success']) {
-            return redirect()->back()->with('error', 'Attendance sync failed: ' . $attResult['message']);
+        if (!$result['success']) {
+            return redirect()->back()->with('error', 'Attendance refetch failed: ' . $result['message']);
         }
 
-        $tab = $request->input('tab', 'log');
         return redirect()->route('late-work.index', array_filter([
             'tab' => $tab,
             'month' => $month ?: null,
-        ]))->with('success', $attResult['message'] . ($empResult['linked_users'] > 0 ? " ({$empResult['linked_users']} employee ID(s) mapped.)" : ''));
+            'dept' => $request->input('dept'),
+            'status' => $request->input('status'),
+            'type' => $request->input('type'),
+        ], fn ($v) => $v !== null && $v !== ''))->with('success', $result['message']);
     }
 }

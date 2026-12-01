@@ -3,6 +3,7 @@
 namespace App\Services;
 
 use App\Models\AttendanceLog;
+use App\Models\LateWorkRequest;
 use App\Models\Setting;
 use App\Models\User;
 use Carbon\Carbon;
@@ -262,5 +263,136 @@ class AttHubService
 
         $result = $this->syncAttendance($fromDate, $toDate);
         return (bool) ($result['success'] && ($result['days_synced'] ?? 0) > 0);
+    }
+
+    /**
+     * Refetch clocking data from AttHub specifically for a single LateWorkRequest's date and user.
+     *
+     * @return array{success: bool, message: string, verification?: array<string, mixed>}
+     */
+    public function syncForLateWorkRequest(LateWorkRequest $lateWorkRequest): array
+    {
+        if (!$this->isConfigured()) {
+            return [
+                'success' => false,
+                'message' => 'AttHub API token is not configured. Please add it in Settings → Webhook.',
+            ];
+        }
+
+        if (!$lateWorkRequest->date) {
+            return [
+                'success' => false,
+                'message' => 'This request does not have a valid late work date.',
+            ];
+        }
+
+        $lateWorkRequest->loadMissing('user');
+        if ($lateWorkRequest->user && empty($lateWorkRequest->user->employee_number)) {
+            $this->syncEmployees();
+            $lateWorkRequest->load('user');
+        }
+
+        $dateYmd = $lateWorkRequest->date->format('Y-m-d');
+        $syncResult = $this->syncAttendance($dateYmd, $dateYmd);
+        if (!$syncResult['success']) {
+            return [
+                'success' => false,
+                'message' => $syncResult['message'] ?? 'Failed to fetch clocking data from AttHub.',
+            ];
+        }
+
+        $matchedLog = AttendanceLog::findForLateWorkRequest($lateWorkRequest);
+        $lateWorkRequest->setAttendanceLog($matchedLog);
+        $verification = $lateWorkRequest->attendance_verification;
+
+        return [
+            'success' => true,
+            'message' => "Refetched {$lateWorkRequest->reference_number} ({$dateYmd}): {$verification['label']} — {$verification['summary']}",
+            'verification' => $verification,
+        ];
+    }
+
+    /**
+     * Refetch clocking data from AttHub according to the exact dates of the given LateWorkRequest collection.
+     *
+     * @return array{success: bool, raw_punches: int, days_synced: int, linked_users: int, message: string}
+     */
+    public function syncForRequests(Collection $requests): array
+    {
+        if (!$this->isConfigured()) {
+            return [
+                'success' => false,
+                'raw_punches' => 0,
+                'days_synced' => 0,
+                'linked_users' => 0,
+                'message' => 'AttHub API token is not configured. Please add it in Settings → Webhook.',
+            ];
+        }
+
+        $empResult = $this->syncEmployees();
+        $linkedUsers = (int) ($empResult['linked_users'] ?? 0);
+
+        $dates = $requests
+            ->filter(fn ($r) => $r->date !== null)
+            ->map(fn ($r) => $r->date->format('Y-m-d'))
+            ->unique()
+            ->sort()
+            ->values();
+
+        if ($dates->isEmpty()) {
+            return [
+                'success' => true,
+                'raw_punches' => 0,
+                'days_synced' => 0,
+                'linked_users' => $linkedUsers,
+                'message' => 'No late work request dates found to refetch.',
+            ];
+        }
+
+        $first = Carbon::parse($dates->first());
+        $last = Carbon::parse($dates->last());
+
+        $totalRawPunches = 0;
+        $totalDaysSynced = 0;
+
+        // If all request dates fall within a 45-day window, fetch in one range query; otherwise fetch per unique date
+        if ($first->diffInDays($last) <= 45) {
+            $res = $this->syncAttendance($first->format('Y-m-d'), $last->format('Y-m-d'));
+            if (!$res['success']) {
+                return [
+                    'success' => false,
+                    'raw_punches' => 0,
+                    'days_synced' => 0,
+                    'linked_users' => $linkedUsers,
+                    'message' => $res['message'],
+                ];
+            }
+            $totalRawPunches = (int) ($res['raw_punches'] ?? 0);
+            $totalDaysSynced = (int) ($res['days_synced'] ?? 0);
+        } else {
+            foreach ($dates as $dateStr) {
+                $res = $this->syncAttendance($dateStr, $dateStr);
+                if (!$res['success']) {
+                    return [
+                        'success' => false,
+                        'raw_punches' => $totalRawPunches,
+                        'days_synced' => $totalDaysSynced,
+                        'linked_users' => $linkedUsers,
+                        'message' => $res['message'],
+                    ];
+                }
+                $totalRawPunches += (int) ($res['raw_punches'] ?? 0);
+                $totalDaysSynced += (int) ($res['days_synced'] ?? 0);
+            }
+        }
+
+        return [
+            'success' => true,
+            'raw_punches' => $totalRawPunches,
+            'days_synced' => $totalDaysSynced,
+            'linked_users' => $linkedUsers,
+            'message' => "Refetched {$totalDaysSynced} attendance day(s) ({$totalRawPunches} punch(es)) across " . $dates->count() . " request date(s)"
+                . ($linkedUsers > 0 ? " and mapped {$linkedUsers} employee ID(s)." : '.'),
+        ];
     }
 }
