@@ -17,7 +17,12 @@ class AttHubService
     public function getBaseUrl(): string
     {
         $url = Setting::get('atthub_base_url') ?: config('services.atthub.base_url', 'https://uat.loopsintegrated.co/atthub/api');
-        return rtrim(trim((string) $url), '/');
+        $url = rtrim(trim((string) $url), '/');
+
+        // Strip accidental endpoint suffixes if user pasted full /employees or /attendance URL
+        $url = preg_replace('#/(employees|attendance)$#i', '', $url) ?: $url;
+
+        return rtrim($url, '/');
     }
 
     public function getToken(): ?string
@@ -29,7 +34,8 @@ class AttHubService
 
     public function isConfigured(): bool
     {
-        return !empty($this->getBaseUrl()) && !empty($this->getToken());
+        $base = $this->getBaseUrl();
+        return !empty($base) && !str_contains($base, 'attendance-webhook') && !empty($this->getToken());
     }
 
     /**

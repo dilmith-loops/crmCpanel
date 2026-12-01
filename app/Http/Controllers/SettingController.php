@@ -1048,7 +1048,16 @@ class SettingController extends Controller
         $request->validate([
             'workflow_webhook_url' => 'nullable|url|max:500',
             'workflow_webhook_secret' => 'nullable|string|max:255',
-            'atthub_base_url' => 'nullable|url|max:500',
+            'atthub_base_url' => [
+                'nullable',
+                'url',
+                'max:500',
+                function ($attribute, $value, $fail) {
+                    if ($value && str_contains(strtolower((string) $value), 'attendance-webhook')) {
+                        $fail('AttHub API Base URL must point to your AttHub API (e.g. https://uat.loopsintegrated.co/atthub/api), not the CRM attendance-webhook URL.');
+                    }
+                },
+            ],
             'atthub_api_token' => 'nullable|string|max:255',
         ]);
 
