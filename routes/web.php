@@ -268,6 +268,7 @@ Route::middleware(['auth'])->group(function () {
         Route::delete('invoices/{invoice}/payments/{payment}', [InvoiceController::class, 'destroyPayment'])->name('invoices.payments.destroy');
         Route::post('invoices/{invoice}/duplicate', [InvoiceController::class, 'duplicate'])->name('invoices.duplicate');
         Route::post('invoices/{invoice}/revert', [InvoiceController::class, 'revert'])->middleware('role:IT Admin')->name('invoices.revert');
+        Route::post('invoices/sort-order', [InvoiceController::class, 'updateSortOrder'])->middleware('role:IT Admin')->name('invoices.sortOrder');
         Route::post('estimates/{estimate}/revert-invoice', [InvoiceController::class, 'revertEstimateInvoice'])->middleware('role:IT Admin')->name('estimates.revertInvoice');
         Route::resource('invoices', InvoiceController::class);
         Route::resource('temp-invoices', \App\Http\Controllers\TempInvoiceController::class)->only(['edit', 'update']);

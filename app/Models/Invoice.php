@@ -8,6 +8,18 @@ use Illuminate\Support\Collection;
 
 class Invoice extends Model
 {
+    public const SORT_OPTIONS = [
+        'invoice_desc' => 'Invoice # (High to Low)',
+        'invoice_asc' => 'Invoice # (Low to High)',
+        'date_desc' => 'Date (Newest First)',
+        'date_asc' => 'Date (Oldest First)',
+        'created_desc' => 'Recently Created',
+        'created_asc' => 'Oldest Created',
+        'amount_desc' => 'Amount (High to Low)',
+        'amount_asc' => 'Amount (Low to High)',
+        'customer_asc' => 'Customer (A to Z)',
+        'customer_desc' => 'Customer (Z to A)',
+    ];
     protected $fillable = [
         'quotation_id',
         'customer_id',
@@ -139,9 +151,42 @@ class Invoice extends Model
      */
     public static function sortCollectionDesc(Collection $invoices): Collection
     {
-        return $invoices->sort(function (self $a, self $b): int {
-            return self::buildSortTuple($b) <=> self::buildSortTuple($a);
+        return self::sortCollection($invoices, 'invoice_desc');
+    }
+
+    /**
+     * Sort a collection of invoices according to the selected sort option.
+     */
+    public static function sortCollection(Collection $invoices, string $sortOrder = 'invoice_desc'): Collection
+    {
+        if (!array_key_exists($sortOrder, self::SORT_OPTIONS)) {
+            $sortOrder = 'invoice_desc';
+        }
+
+        return $invoices->sort(function (self $a, self $b) use ($sortOrder): int {
+            return match ($sortOrder) {
+                'invoice_asc' => self::buildSortTuple($a) <=> self::buildSortTuple($b),
+                'date_desc' => [self::dateTimestamp($b), self::buildSortTuple($b)] <=> [self::dateTimestamp($a), self::buildSortTuple($a)],
+                'date_asc' => [self::dateTimestamp($a), self::buildSortTuple($a)] <=> [self::dateTimestamp($b), self::buildSortTuple($b)],
+                'created_desc' => [self::createdTimestamp($b), (int) $b->id] <=> [self::createdTimestamp($a), (int) $a->id],
+                'created_asc' => [self::createdTimestamp($a), (int) $a->id] <=> [self::createdTimestamp($b), (int) $b->id],
+                'amount_desc' => [(float) $b->total_amount, (int) $b->id] <=> [(float) $a->total_amount, (int) $a->id],
+                'amount_asc' => [(float) $a->total_amount, (int) $a->id] <=> [(float) $b->total_amount, (int) $b->id],
+                'customer_asc' => [strtolower($a->customer->name ?? ''), (int) $a->id] <=> [strtolower($b->customer->name ?? ''), (int) $b->id],
+                'customer_desc' => [strtolower($b->customer->name ?? ''), (int) $b->id] <=> [strtolower($a->customer->name ?? ''), (int) $a->id],
+                default => self::buildSortTuple($b) <=> self::buildSortTuple($a),
+            };
         })->values();
+    }
+
+    private static function dateTimestamp(self $invoice): int
+    {
+        return $invoice->date ? (strtotime((string) $invoice->date) ?: 0) : 0;
+    }
+
+    private static function createdTimestamp(self $invoice): int
+    {
+        return $invoice->created_at ? $invoice->created_at->getTimestamp() : 0;
     }
 
     /**
@@ -150,8 +195,8 @@ class Invoice extends Model
     private static function buildSortTuple(self $invoice): array
     {
         $number = trim((string) $invoice->invoice_number);
-        $dateTs = $invoice->date ? (strtotime((string) $invoice->date) ?: 0) : 0;
-        $createdTs = $invoice->created_at ? $invoice->created_at->getTimestamp() : 0;
+        $dateTs = self::dateTimestamp($invoice);
+        $createdTs = self::createdTimestamp($invoice);
         $id = (int) $invoice->id;
 
         if (preg_match('/^(\d{2})([A-Z]{3})_LDSL_(\d+)$/i', $number, $matches)) {

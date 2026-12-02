@@ -7,6 +7,7 @@ use App\Models\Invoice;
 use App\Models\InvoicePayment;
 use App\Models\Customer;
 use App\Models\Estimate;
+use App\Models\Setting;
 use App\Models\TempInvoice;
 use App\Traits\LogsActivity;
 use App\Traits\NotifiesStakeholders;
@@ -85,8 +86,11 @@ class InvoiceController extends Controller
             $query->whereDate('date', '<=', $request->to_date);
         }
 
-        $invoices = Invoice::sortCollectionDesc($query->latest()->get());
-        return view('invoices.index', compact('invoices', 'managers'));
+        [$activeSort, $savedSort] = $this->resolveSortOrder($request);
+        $invoices = Invoice::sortCollection($query->latest()->get(), $activeSort);
+        $sortOptions = Invoice::SORT_OPTIONS;
+
+        return view('invoices.index', compact('invoices', 'managers', 'activeSort', 'savedSort', 'sortOptions'));
     }
 
     public function ready(Request $request)
@@ -254,8 +258,11 @@ class InvoiceController extends Controller
             $query->whereDate('date', '<=', $request->to_date);
         }
 
-        $invoices = Invoice::sortCollectionDesc($query->latest()->get());
-        return view('invoices.proforma', compact('invoices'));
+        [$activeSort, $savedSort] = $this->resolveSortOrder($request);
+        $invoices = Invoice::sortCollection($query->latest()->get(), $activeSort);
+        $sortOptions = Invoice::SORT_OPTIONS;
+
+        return view('invoices.proforma', compact('invoices', 'activeSort', 'savedSort', 'sortOptions'));
     }
 
     public function rejected(Request $request)
@@ -1209,6 +1216,52 @@ class InvoiceController extends Controller
 
             return back()->with('error', 'Failed to revert estimate: ' . $e->getMessage());
         }
+    }
+
+    /**
+     * Resolve active and saved sort orders for invoice listings.
+     *
+     * @return array{0: string, 1: string}
+     */
+    private function resolveSortOrder(Request $request): array
+    {
+        $savedSort = (string) Setting::get('invoice_list_sort_order', 'invoice_desc');
+        if (!array_key_exists($savedSort, Invoice::SORT_OPTIONS)) {
+            $savedSort = 'invoice_desc';
+        }
+
+        $requestedSort = $request->input('sort');
+        if (
+            auth()->check()
+            && auth()->user()->isITAdmin()
+            && is_string($requestedSort)
+            && array_key_exists($requestedSort, Invoice::SORT_OPTIONS)
+        ) {
+            return [$requestedSort, $savedSort];
+        }
+
+        return [$savedSort, $savedSort];
+    }
+
+    /**
+     * Persist the default sort order for the invoice list (IT Admin only).
+     */
+    public function updateSortOrder(Request $request)
+    {
+        $user = auth()->user();
+        if (!$user || !$user->isITAdmin()) {
+            abort(403, 'Unauthorized. Only IT Admin can update invoice list sort order.');
+        }
+
+        $validated = $request->validate([
+            'sort_order' => ['required', 'string', \Illuminate\Validation\Rule::in(array_keys(Invoice::SORT_OPTIONS))],
+        ]);
+
+        Setting::set('invoice_list_sort_order', $validated['sort_order']);
+        $label = Invoice::SORT_OPTIONS[$validated['sort_order']];
+        $this->logAction("Updated default invoice list sort order to: {$label}");
+
+        return redirect()->back()->with('success', "Default invoice list sort order saved: {$label}.");
     }
 }
 

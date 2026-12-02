@@ -4,9 +4,11 @@
 
 @section('content')
     <div class="bg-white rounded-lg shadow-md overflow-hidden" x-data="invoicesPage()">
-        <div class="px-6 py-4 border-b border-gray-200 flex justify-between items-center">
+        <div class="px-6 py-4 border-b border-gray-200 flex flex-wrap justify-between items-center gap-3">
             <h3 class="text-lg font-semibold text-gray-700">All Invoices</h3>
-            <div class="relative" @click.away="showPicker = false">
+            <div class="flex flex-wrap items-center gap-2">
+                @include('invoices.partials.it-admin-sort-control')
+                <div class="relative" @click.away="showPicker = false">
                 <button @click="showPicker = !showPicker" 
                     class="px-4 py-2 bg-white border border-gray-300 text-gray-700 text-sm font-medium rounded-md hover:bg-gray-50 transition-colors flex items-center shadow-sm">
                     <i class="fas fa-columns mr-2"></i>Columns
@@ -41,6 +43,7 @@
                     </div>
                 </div>
             </div>
+            </div>
         </div>
 
         <!-- TABS -->
@@ -66,6 +69,9 @@
         <!-- Search and Filters -->
         <div class="px-6 py-4 bg-gray-50 border-b border-gray-200">
             <form action="{{ url()->current() }}" method="GET" class="grid grid-cols-1 {{ auth()->user()->role === 'HOD' ? 'md:grid-cols-5' : 'md:grid-cols-4' }} gap-4 items-end">
+                @if(auth()->user()->isITAdmin() && request()->filled('sort'))
+                    <input type="hidden" name="sort" value="{{ $activeSort }}">
+                @endif
                 <div>
                     <label for="search" class="block text-xs font-medium text-gray-500 uppercase mb-1">Search</label>
                     <input type="text" name="search" id="search" value="{{ request('search') }}"
