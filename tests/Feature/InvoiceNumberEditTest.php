@@ -240,4 +240,58 @@ class InvoiceNumberEditTest extends TestCase
             'invoice_number' => '26OCT_LDSL_00233',
         ]);
     }
+
+    public function test_invoices_index_orders_by_invoice_number_sequence_desc_even_when_lower_number_created_later(): void
+    {
+        $inv378 = Invoice::create([
+            'quotation_id' => $this->invoice->quotation_id,
+            'customer_id' => $this->customer->id,
+            'invoice_number' => '26NOV_LDSL_00378',
+            'date' => '2026-11-30',
+            'due_date' => '2026-12-30',
+            'total_amount' => 1000,
+            'status' => 'unpaid',
+            'currency' => 'LKR',
+        ]);
+
+        $inv385 = Invoice::create([
+            'quotation_id' => $this->invoice->quotation_id,
+            'customer_id' => $this->customer->id,
+            'invoice_number' => '26NOV_LDSL_00385',
+            'date' => '2026-11-30',
+            'due_date' => '2026-12-30',
+            'total_amount' => 2000,
+            'status' => 'unpaid',
+            'currency' => 'LKR',
+        ]);
+
+        // Lower sequence number created last (e.g., backfilled/edited)
+        $inv377 = Invoice::create([
+            'quotation_id' => $this->invoice->quotation_id,
+            'customer_id' => $this->customer->id,
+            'invoice_number' => '26NOV_LDSL_00377',
+            'date' => '2026-11-30',
+            'due_date' => '2026-12-30',
+            'total_amount' => 3000,
+            'status' => 'unpaid',
+            'currency' => 'LKR',
+        ]);
+
+        Invoice::whereKey($inv378->id)->update(['created_at' => now()->subMinutes(10)]);
+        Invoice::whereKey($inv385->id)->update(['created_at' => now()->subMinutes(5)]);
+        Invoice::whereKey($inv377->id)->update(['created_at' => now()]);
+
+        $response = $this->actingAs($this->financeAdmin)->get(route('invoices.index'));
+        $response->assertOk();
+        $response->assertSeeInOrder([
+            '26NOV_LDSL_00385',
+            '26NOV_LDSL_00378',
+            '26NOV_LDSL_00377',
+            '26OCT_LDSL_00233',
+        ]);
+
+        // Next generated invoice number must continue from max sequence (00385 -> 00386), not latest ID (00377)
+        $nextNumber = Invoice::generateNextNumber(\Carbon\Carbon::parse('2026-12-02'));
+        $this->assertSame('26DEC_LDSL_00386', $nextNumber);
+    }
 }

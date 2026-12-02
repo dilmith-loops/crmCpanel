@@ -2,7 +2,9 @@
 
 namespace App\Models;
 
+use Carbon\CarbonInterface;
 use Illuminate\Database\Eloquent\Model;
+use Illuminate\Support\Collection;
 
 class Invoice extends Model
 {
@@ -94,5 +96,74 @@ class Invoice extends Model
     public function getCurrencyCodeAttribute(): string
     {
         return $this->currency ?: ($this->estimate->deal->currency ?? ($this->estimate->currency ?? 'LKR'));
+    }
+
+    /**
+     * Generate the next sequential invoice or proforma number based on max existing sequence.
+     */
+    public static function generateNextNumber(?CarbonInterface $invoiceDate = null, bool $isProforma = false): string
+    {
+        $date = $invoiceDate ?? now();
+
+        if ($isProforma) {
+            $prefix = 'PROINV_' . $date->format('y') . '_';
+            $existingNumbers = self::where('invoice_number', 'LIKE', $prefix . '%')
+                ->pluck('invoice_number');
+
+            $maxSequence = 0;
+            foreach ($existingNumbers as $number) {
+                if (preg_match('/_(\d+)$/', (string) $number, $matches)) {
+                    $maxSequence = max($maxSequence, (int) $matches[1]);
+                }
+            }
+
+            return $prefix . str_pad($maxSequence + 1, 4, '0', STR_PAD_LEFT);
+        }
+
+        $prefix = strtoupper($date->format('yM')) . '_LDSL_';
+        $existingNumbers = self::where('invoice_number', 'LIKE', '%_LDSL_%')
+            ->pluck('invoice_number');
+
+        $maxSequence = 0;
+        foreach ($existingNumbers as $number) {
+            if (preg_match('/_LDSL_(\d+)$/', (string) $number, $matches)) {
+                $maxSequence = max($maxSequence, (int) $matches[1]);
+            }
+        }
+
+        return $prefix . str_pad($maxSequence + 1, 5, '0', STR_PAD_LEFT);
+    }
+
+    /**
+     * Sort a collection of invoices in descending invoice number order (newest sequence first).
+     */
+    public static function sortCollectionDesc(Collection $invoices): Collection
+    {
+        return $invoices->sort(function (self $a, self $b): int {
+            return self::buildSortTuple($b) <=> self::buildSortTuple($a);
+        })->values();
+    }
+
+    /**
+     * @return array<int, int>
+     */
+    private static function buildSortTuple(self $invoice): array
+    {
+        $number = trim((string) $invoice->invoice_number);
+        $dateTs = $invoice->date ? (strtotime((string) $invoice->date) ?: 0) : 0;
+        $createdTs = $invoice->created_at ? $invoice->created_at->getTimestamp() : 0;
+        $id = (int) $invoice->id;
+
+        if (preg_match('/^(\d{2})([A-Z]{3})_LDSL_(\d+)$/i', $number, $matches)) {
+            return [1, 2000 + (int) $matches[1], (int) $matches[3], $dateTs, $createdTs, $id];
+        }
+
+        if (preg_match('/^PROINV_(\d{2})_(\d+)$/i', $number, $matches)) {
+            return [1, 2000 + (int) $matches[1], (int) $matches[2], $dateTs, $createdTs, $id];
+        }
+
+        $trailingSeq = preg_match('/(\d+)$/', $number, $matches) ? (int) $matches[1] : 0;
+
+        return [0, $dateTs, $createdTs, $trailingSeq, 0, $id];
     }
 }

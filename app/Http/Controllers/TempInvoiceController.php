@@ -145,18 +145,7 @@ class TempInvoiceController extends Controller
 
             // 3. Compile to final Invoice
             $invoiceDate = Carbon::parse($request->date);
-            $prefix = strtoupper($invoiceDate->format('yM')) . '_LDSL_';
-            
-            $latestInvoice = Invoice::where('invoice_number', 'LIKE', '%_LDSL_%')
-                            ->orderBy('id', 'desc')
-                            ->first();
-
-            $sequence = 1;
-            if ($latestInvoice && preg_match('/_LDSL_(\d+)$/', $latestInvoice->invoice_number, $matches)) {
-                $sequence = intval($matches[1]) + 1;
-            }
-            
-            $newInvoiceNumber = $prefix . str_pad($sequence, 5, '0', STR_PAD_LEFT);
+            $newInvoiceNumber = Invoice::generateNextNumber($invoiceDate);
 
             $estimate = $tempInvoice->estimate;
 

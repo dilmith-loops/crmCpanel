@@ -475,17 +475,7 @@ class EstimateController extends Controller
         }
 
         // Generate Invoice Number (YYMMM_LDSL_XXXXX)
-        $prefix = strtoupper(now()->format('yM')) . '_LDSL_';
-        $latestInvoice = \App\Models\Invoice::where('invoice_number', 'LIKE', '%_LDSL_%')
-                        ->orderBy('id', 'desc')
-                        ->first();
-
-        $sequence = 1;
-        if ($latestInvoice && preg_match('/_LDSL_(\d+)$/', $latestInvoice->invoice_number, $matches)) {
-            $sequence = intval($matches[1]) + 1;
-        }
-        
-        $newInvoiceNumber = $prefix . str_pad($sequence, 5, '0', STR_PAD_LEFT);
+        $newInvoiceNumber = Invoice::generateNextNumber();
 
         // Create Invoice
         $invoice = Invoice::create([
@@ -948,16 +938,7 @@ class EstimateController extends Controller
                 ]);
             } else {
                 // Generate Proforma Invoice Number (PROINV_YY_XXXX)
-                $prefix = 'PROINV_' . now()->format('y') . '_';
-                $latestInvoice = \App\Models\Invoice::where('invoice_number', 'LIKE', $prefix . '%')
-                                ->orderBy('id', 'desc')
-                                ->first();
-
-                $sequence = 1;
-                if ($latestInvoice && preg_match('/_(\d+)$/', $latestInvoice->invoice_number, $matches)) {
-                    $sequence = intval($matches[1]) + 1;
-                }
-                $newInvoiceNumber = $prefix . str_pad($sequence, 4, '0', STR_PAD_LEFT);
+                $newInvoiceNumber = Invoice::generateNextNumber(null, true);
 
                 // Create Proforma Invoice
                 $invoice = Invoice::create([

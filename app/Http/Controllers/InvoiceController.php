@@ -85,7 +85,7 @@ class InvoiceController extends Controller
             $query->whereDate('date', '<=', $request->to_date);
         }
 
-        $invoices = $query->latest()->get();
+        $invoices = Invoice::sortCollectionDesc($query->latest()->get());
         return view('invoices.index', compact('invoices', 'managers'));
     }
 
@@ -254,7 +254,7 @@ class InvoiceController extends Controller
             $query->whereDate('date', '<=', $request->to_date);
         }
 
-        $invoices = $query->latest()->get();
+        $invoices = Invoice::sortCollectionDesc($query->latest()->get());
         return view('invoices.proforma', compact('invoices'));
     }
 
