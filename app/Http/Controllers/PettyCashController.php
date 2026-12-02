@@ -197,7 +197,7 @@ class PettyCashController extends Controller
         \Illuminate\Support\Facades\DB::beginTransaction();
         try {
             $pettyCash = PettyCashRequest::create([
-                'reference_number' => PettyCashRequest::generateReferenceNumber(),
+                'reference_number' => null,
                 'user_id' => $user->id,
                 'hod_id' => $hodId,
                 'department' => $user->department ?: 'General',
@@ -424,6 +424,9 @@ class PettyCashController extends Controller
             'issued_at' => $issuedAt,
             'approved_amount' => $pettyCash->approved_amount ?: $pettyCash->total_amount,
         ];
+        if (empty($pettyCash->reference_number)) {
+            $updateData['reference_number'] = PettyCashRequest::generateReferenceNumber();
+        }
         if ($request->has('issued_money_notes')) {
             $updateData['issued_money_notes'] = $request->input('issued_money_notes');
         }
@@ -478,7 +481,7 @@ class PettyCashController extends Controller
 
         $this->safeNotify($requestedUser, new PettyCashNotification($pettyCash, 'notify_sign_voucher', $user), 'notify_sign_voucher_user');
 
-        $msg = 'Notification email sent to ' . ($requestedUser->name ?? 'Staff') . ' to visit Finance and sign the voucher (' . $pettyCash->reference_number . ').';
+        $msg = 'Notification email sent to ' . ($requestedUser->name ?? 'Staff') . ' to visit Finance and sign the voucher (' . $pettyCash->display_reference . ').';
         if ($request->ajax() || $request->wantsJson()) {
             return response()->json(['success' => true, 'message' => $msg]);
         }
@@ -538,7 +541,7 @@ class PettyCashController extends Controller
         }
 
         $recipientCount = $managementRecipients->count();
-        $msg = "Petty Cash request #{$pettyCash->reference_number} was successfully forwarded to Management for approval.";
+        $msg = "Petty Cash request #{$pettyCash->display_reference} was successfully forwarded to Management for approval.";
         if ($recipientCount > 0) {
             $msg .= " Notification email sent to {$recipientCount} Management recipient(s).";
         } else {
@@ -588,7 +591,7 @@ class PettyCashController extends Controller
             $this->safeNotify($requestedUser, new PettyCashNotification($pettyCash, 'finance_sent_to_hod', $user, $note), 'finance_sent_to_hod_user');
         }
 
-        $msg = "Petty Cash request #{$pettyCash->reference_number} was set to HOD approval state and forwarded to " . ($targetHod->name ?? 'HOD') . " for approval.";
+        $msg = "Petty Cash request #{$pettyCash->display_reference} was set to HOD approval state and forwarded to " . ($targetHod->name ?? 'HOD') . " for approval.";
 
         if ($request->ajax() || $request->wantsJson()) {
             session()->flash('success', $msg);
@@ -640,7 +643,7 @@ class PettyCashController extends Controller
             $this->safeNotify($requestedUser, new PettyCashNotification($pettyCash, 'management_approved', $user, $notesVal), 'management_approved_user');
         }
 
-        return redirect()->back()->with('success', "Petty Cash request #{$pettyCash->reference_number} was APPROVED by Management. Finance Admin has been notified by email to approve and disburse funds.");
+        return redirect()->back()->with('success', "Petty Cash request #{$pettyCash->display_reference} was APPROVED by Management. Finance Admin has been notified by email to approve and disburse funds.");
     }
 
     public function managementReject(Request $request, PettyCashRequest $pettyCash)
@@ -669,7 +672,7 @@ class PettyCashController extends Controller
         $requestedUser = User::find($pettyCash->user_id);
         $this->safeNotify($requestedUser, new PettyCashNotification($pettyCash, 'management_rejected', $user, $request->management_rejection_note), 'management_rejected_user');
 
-        return redirect()->back()->with('success', "Petty Cash request #{$pettyCash->reference_number} was REJECTED by Management. Staff has been notified.");
+        return redirect()->back()->with('success', "Petty Cash request #{$pettyCash->display_reference} was REJECTED by Management. Staff has been notified.");
     }
 
     public function settleIOU(Request $request, PettyCashRequest $pettyCash)

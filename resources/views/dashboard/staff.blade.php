@@ -311,7 +311,7 @@
                 <tbody class="divide-y {{ $isHalloween ? 'divide-orange-500/10' : 'divide-gray-100' }} text-sm">
                     @forelse($pettyCashes as $pc)
                         <tr class="{{ $isHalloween ? 'hover:bg-orange-500/10 text-gray-200' : 'hover:bg-gray-50/50 text-gray-800' }} transition-colors whitespace-nowrap">
-                            <td class="py-3.5 px-6 font-mono font-bold {{ $isHalloween ? 'text-orange-300' : 'text-gray-900' }}">{{ $pc->reference_number }}</td>
+                            <td class="py-3.5 px-6 font-mono font-bold {{ $isHalloween ? 'text-orange-300' : 'text-gray-900' }}">{{ $pc->display_reference }}</td>
                             <td class="py-3.5 px-6 font-medium {{ $isHalloween ? 'text-gray-200' : 'text-gray-800' }}">{{ $pc->associated_hod->name ?? ($pc->hod->name ?? 'Not Assigned') }}</td>
                             <td class="py-3.5 px-6">
                                 @if(count($pc->job_numbers))
@@ -424,7 +424,7 @@
                         <div>
                             <span class="text-[10px] font-bold uppercase tracking-wider text-gray-400 block mb-0.5">Ref Number</span>
                             <span class="font-mono text-xs font-bold text-gray-900 bg-gray-100 px-2 py-0.5 rounded-md border border-gray-200/60 inline-block">
-                                {{ $pc->reference_number }}
+                                {{ $pc->display_reference }}
                             </span>
                         </div>
                         <div>
@@ -1210,7 +1210,7 @@
                 if (data.success) {
                     const pc = data.pettyCash;
                     document.getElementById('settleIouForm').action = `{{ route('petty-cash.index') }}/${id}/settle`;
-                    document.getElementById('settleIouModalRef').innerHTML = `<i class="fas fa-file-signature text-brand-purple mr-2"></i> Settle IOU Request: ${pc.reference_number}`;
+                    document.getElementById('settleIouModalRef').innerHTML = `<i class="fas fa-file-signature text-brand-purple mr-2"></i> Settle IOU Request: ${pc.display_reference || 'Pending request'}`;
                     
                     const container = document.getElementById('settleItemsContainer');
                     container.innerHTML = '';
@@ -1288,7 +1288,7 @@
                 if (data.success) {
                     const pc = data.pettyCash;
                     const baseUrl = "{{ url('/') }}";
-                    document.getElementById('modalRef').innerHTML = `<i class="fas fa-info-circle text-brand-blue mr-2 text-base sm:text-lg"></i> Request: ${pc.reference_number}`;
+                    document.getElementById('modalRef').innerHTML = `<i class="fas fa-info-circle text-brand-blue mr-2 text-base sm:text-lg"></i> Request: ${pc.display_reference || 'Pending request'}`;
                     
                     let itemsHtml = pc.items.map(item => `
                         <tr class="border-b border-gray-100 text-xs sm:text-sm">

@@ -94,6 +94,10 @@ class JobController extends Controller
      */
     public function sendWebhook(Deal $deal, \App\Services\WorkflowWebhookService $webhookService)
     {
+        if (!auth()->user() || !auth()->user()->isITAdmin()) {
+            abort(403, 'Unauthorized. Only IT Admin can trigger workflow webhook sync.');
+        }
+
         if (empty($deal->job_number)) {
             return back()->with('error', 'This deal does not have a job number.');
         }

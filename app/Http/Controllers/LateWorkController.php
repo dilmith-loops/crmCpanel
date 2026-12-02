@@ -247,6 +247,7 @@ class LateWorkController extends Controller
 
         // Holiday Calendar settings
         $canManageHolidays = $user->canManageHolidays();
+        $canManageManualJobs = $user->canManageManualJobs();
         $holidaysMap = Holiday::getHolidaysMap();
         $holidayTypes = HolidayType::getAllTypes();
         // Expense Categories for Petty Cash allowances (Meal allowance & PickMe/Travel)
@@ -302,6 +303,7 @@ class LateWorkController extends Controller
             'teamType',
             'canManageSetup',
             'canManageHolidays',
+            'canManageManualJobs',
             'holidaysMap',
             'holidayTypes',
             'expenseCategories',
@@ -334,7 +336,7 @@ class LateWorkController extends Controller
             'job_numbers' => 'nullable|array',
             'job_numbers.*' => 'string',
             'job_label' => 'nullable|string',
-            'reason' => 'nullable|string|max:600',
+            'reason' => 'required|string|max:600',
             'start_time' => 'nullable|string|max:10',
             'finish_time' => 'required|string|max:10',
             'is_wfh' => 'nullable|boolean',
@@ -366,7 +368,7 @@ class LateWorkController extends Controller
         }
 
         if (empty($jobNumber)) {
-            return back()->withInput()->with('error', 'Please select at least one job number.');
+            return back()->withInput()->withErrors(['job_number' => 'Please select at least one job number.'])->with('error', 'Please select at least one job number.');
         }
 
         $type = $validated['type'];
@@ -591,7 +593,7 @@ class LateWorkController extends Controller
             }
 
             $pettyCash = PettyCashRequest::create([
-                'reference_number' => PettyCashRequest::generateReferenceNumber(),
+                'reference_number' => null,
                 'user_id' => $user->id,
                 'hod_id' => $resolvedHodId,
                 'department' => $dept->name,
@@ -631,7 +633,7 @@ class LateWorkController extends Controller
                 'pending_proofs' => !$hasProofs,
             ]);
 
-            $this->logAction("Created linked Petty Cash Request {$pettyCash->reference_number} via Work Tracker", $record);
+            $this->logAction("Created linked Petty Cash Request {$pettyCash->display_reference} via Work Tracker", $record);
         }
 
         $this->logAction("Submitted Late & Weekend Work request: {$record->reference_number}", $record);
@@ -709,7 +711,7 @@ class LateWorkController extends Controller
             $totalAmount = array_sum(array_column($itemsToCreate, 'amount'));
 
             $linkedPettyCash = PettyCashRequest::create([
-                'reference_number' => PettyCashRequest::generateReferenceNumber(),
+                'reference_number' => null,
                 'user_id' => $lateWorkRequest->user_id,
                 'hod_id' => $user->id,
                 'department' => $lateWorkRequest->department_name ?: ($lateWorkRequest->department->name ?? 'General'),
@@ -761,7 +763,7 @@ class LateWorkController extends Controller
                 \Illuminate\Support\Facades\Log::warning('Petty cash auto-approval notification warning: ' . $ne->getMessage());
             }
 
-            $this->logAction("Saved draft Petty Cash {$linkedPettyCash->reference_number} with HOD approval (pending proofs, routed to Finance) upon Work Tracker approval", $linkedPettyCash);
+            $this->logAction("Saved draft Petty Cash {$linkedPettyCash->display_reference} with HOD approval (pending proofs, routed to Finance) upon Work Tracker approval", $linkedPettyCash);
         }
 
         // Trigger emails (User decision email + HR Admin notification)
@@ -826,7 +828,7 @@ class LateWorkController extends Controller
                 \Illuminate\Support\Facades\Log::warning('Petty cash auto-rejection notification warning: ' . $ne->getMessage());
             }
 
-            $this->logAction("Automatically declined linked Petty Cash: {$linkedPettyCash->reference_number} upon Work Tracker decline", $linkedPettyCash);
+            $this->logAction("Automatically declined linked Petty Cash: {$linkedPettyCash->display_reference} upon Work Tracker decline", $linkedPettyCash);
         }
 
         // Trigger decision email to user
@@ -960,7 +962,7 @@ class LateWorkController extends Controller
                 'status' => 'pending_hod',
                 'reappeal_count' => ($linkedPettyCash->reappeal_count ?? 0) + 1,
             ]);
-            $this->logAction("Reset linked Petty Cash {$linkedPettyCash->reference_number} to pending_hod on Work Tracker reappeal", $linkedPettyCash);
+            $this->logAction("Reset linked Petty Cash {$linkedPettyCash->display_reference} to pending_hod on Work Tracker reappeal", $linkedPettyCash);
         }
 
         // Notify HOD/Supervisor about the re-appeal and send confirmation to user
@@ -1175,10 +1177,14 @@ class LateWorkController extends Controller
                     'hod_rejection_note' => 'Shift declined by Admin: ' . ($validated['hod_note'] ?? ''),
                 ]);
             } elseif ($newStatus === 'approved' && in_array($linkedPettyCash->status, ['pending_hod', 'rejected_by_hod'])) {
-                $linkedPettyCash->update([
+                $updatePc = [
                     'status' => 'approved',
                     'hod_approved_at' => now(),
-                ]);
+                ];
+                if (empty($linkedPettyCash->reference_number)) {
+                    $updatePc['reference_number'] = PettyCashRequest::generateReferenceNumber();
+                }
+                $linkedPettyCash->update($updatePc);
             }
 
             if (!$meal && !$taxi) {
@@ -1218,7 +1224,7 @@ class LateWorkController extends Controller
                 ?? ExpenseCategory::firstOrCreate(['name' => 'Travel', 'status' => 'active']);
 
             $newPc = PettyCashRequest::create([
-                'reference_number' => PettyCashRequest::generateReferenceNumber(),
+                'reference_number' => $newStatus === 'approved' ? PettyCashRequest::generateReferenceNumber() : null,
                 'user_id' => $targetUserId,
                 'hod_id' => $targetHodId,
                 'department' => $deptName,
@@ -1819,5 +1825,90 @@ class LateWorkController extends Controller
             'status' => $request->input('status'),
             'type' => $request->input('type'),
         ], fn ($v) => $v !== null && $v !== ''))->with('success', $result['message']);
+    }
+
+    /**
+     * Add or update a manual job number (IT Admin, HR Admin, or Management).
+     */
+    public function storeCustomJob(Request $request)
+    {
+        $user = auth()->user();
+        if (!$user || !$user->canManageManualJobs()) {
+            abort(403, 'Unauthorized. Only IT Admin, HR Admin, or Management can add manual job numbers.');
+        }
+
+        $validated = $request->validate([
+            'job_no' => 'required|string|max:100',
+            'job_label' => 'nullable|string|max:255',
+        ]);
+
+        $jobNo = trim($validated['job_no']);
+        $jobLabel = trim((string) ($validated['job_label'] ?? ''));
+
+        if ($jobNo === '') {
+            return redirect()->route('late-work.index', ['tab' => 'jobs'])
+                ->withErrors(['job_no' => 'Job number is required.'])
+                ->withInput();
+        }
+
+        $customJobs = json_decode(Setting::get('late_work_custom_jobs', '[]'), true);
+        if (!is_array($customJobs)) {
+            $customJobs = [];
+        }
+
+        $updated = false;
+        foreach ($customJobs as &$job) {
+            if (isset($job['no']) && strcasecmp(trim((string) $job['no']), $jobNo) === 0) {
+                $job['no'] = $jobNo;
+                $job['label'] = $jobLabel;
+                $updated = true;
+                break;
+            }
+        }
+        unset($job);
+
+        if (!$updated) {
+            $customJobs[] = [
+                'no' => $jobNo,
+                'label' => $jobLabel,
+            ];
+        }
+
+        Setting::set('late_work_custom_jobs', json_encode(array_values($customJobs)));
+        $this->logAction(($updated ? 'Updated' : 'Added') . " manual job number: {$jobNo}");
+
+        return redirect()->route('late-work.index', ['tab' => 'jobs'])
+            ->with('success', ($updated ? "Manual job '{$jobNo}' updated." : "Manual job '{$jobNo}' added successfully."));
+    }
+
+    /**
+     * Remove a manual job number (IT Admin, HR Admin, or Management).
+     */
+    public function destroyCustomJob(Request $request)
+    {
+        $user = auth()->user();
+        if (!$user || !$user->canManageManualJobs()) {
+            abort(403, 'Unauthorized. Only IT Admin, HR Admin, or Management can remove manual job numbers.');
+        }
+
+        $validated = $request->validate([
+            'job_no' => 'required|string|max:100',
+        ]);
+
+        $jobNo = trim($validated['job_no']);
+        $customJobs = json_decode(Setting::get('late_work_custom_jobs', '[]'), true);
+        if (!is_array($customJobs)) {
+            $customJobs = [];
+        }
+
+        $filtered = array_values(array_filter($customJobs, function ($job) use ($jobNo) {
+            return !isset($job['no']) || strcasecmp(trim((string) $job['no']), $jobNo) !== 0;
+        }));
+
+        Setting::set('late_work_custom_jobs', json_encode($filtered));
+        $this->logAction("Removed manual job number: {$jobNo}");
+
+        return redirect()->route('late-work.index', ['tab' => 'jobs'])
+            ->with('success', "Manual job '{$jobNo}' removed.");
     }
 }

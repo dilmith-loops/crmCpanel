@@ -208,21 +208,23 @@ Route::middleware(['auth'])->group(function () {
     // Late & Weekend Work Routes (Accessible to all authenticated users)
     Route::get('/late-work', [LateWorkController::class, 'index'])->name('late-work.index');
     Route::post('/late-work', [LateWorkController::class, 'store'])->name('late-work.store');
-    Route::post('/late-work/{lateWorkRequest}/approve', [LateWorkController::class, 'approve'])->name('late-work.approve');
-    Route::post('/late-work/{lateWorkRequest}/decline', [LateWorkController::class, 'decline'])->name('late-work.decline');
-    Route::post('/late-work/{lateWorkRequest}/withdraw', [LateWorkController::class, 'withdraw'])->name('late-work.withdraw');
-    Route::post('/late-work/{lateWorkRequest}/reappeal', [LateWorkController::class, 'reappeal'])->name('late-work.reappeal');
-    Route::put('/late-work/{lateWorkRequest}', [LateWorkController::class, 'update'])->name('late-work.update');
-    Route::delete('/late-work/{lateWorkRequest}', [LateWorkController::class, 'destroy'])->name('late-work.destroy');
     Route::get('/late-work/export-csv', [LateWorkController::class, 'exportCsv'])->name('late-work.export-csv');
     Route::post('/late-work/sync-attendance', [LateWorkController::class, 'syncAttendance'])->name('late-work.sync-attendance');
-    Route::post('/late-work/{lateWorkRequest}/refetch-attendance', [LateWorkController::class, 'refetchAttendance'])->name('late-work.refetch-attendance');
     Route::post('/late-work/setup', [LateWorkController::class, 'saveSetup'])->name('late-work.save-setup');
+    Route::post('/late-work/custom-jobs', [LateWorkController::class, 'storeCustomJob'])->name('late-work.custom-jobs.store');
+    Route::delete('/late-work/custom-jobs', [LateWorkController::class, 'destroyCustomJob'])->name('late-work.custom-jobs.destroy');
     Route::post('/late-work/holidays', [LateWorkController::class, 'saveHoliday'])->name('late-work.holidays.save');
     Route::post('/late-work/holidays/toggle', [LateWorkController::class, 'toggleHoliday'])->name('late-work.holidays.toggle');
     Route::delete('/late-work/holidays/{holiday}', [LateWorkController::class, 'deleteHoliday'])->name('late-work.holidays.delete');
     Route::post('/late-work/holiday-types', [LateWorkController::class, 'saveHolidayType'])->name('late-work.holiday-types.save');
     Route::delete('/late-work/holiday-types/{holidayType}', [LateWorkController::class, 'deleteHolidayType'])->name('late-work.holiday-types.delete');
+    Route::post('/late-work/{lateWorkRequest}/approve', [LateWorkController::class, 'approve'])->name('late-work.approve');
+    Route::post('/late-work/{lateWorkRequest}/decline', [LateWorkController::class, 'decline'])->name('late-work.decline');
+    Route::post('/late-work/{lateWorkRequest}/withdraw', [LateWorkController::class, 'withdraw'])->name('late-work.withdraw');
+    Route::post('/late-work/{lateWorkRequest}/reappeal', [LateWorkController::class, 'reappeal'])->name('late-work.reappeal');
+    Route::post('/late-work/{lateWorkRequest}/refetch-attendance', [LateWorkController::class, 'refetchAttendance'])->name('late-work.refetch-attendance');
+    Route::put('/late-work/{lateWorkRequest}', [LateWorkController::class, 'update'])->name('late-work.update');
+    Route::delete('/late-work/{lateWorkRequest}', [LateWorkController::class, 'destroy'])->name('late-work.destroy');
 
     // CRM Routes (Protected from direct Staff role access)
     Route::middleware(['prevent.staff'])->group(function () {

@@ -547,7 +547,7 @@ class ReportController extends Controller
 
                 foreach ($requests as $pc) {
                     $dateStr = $pc->issued_at ? $pc->issued_at->format('Y-m-d') : ($pc->created_at ? $pc->created_at->format('Y-m-d') : '');
-                    $voucherNo = $pc->reference_number;
+                    $voucherNo = $pc->display_reference;
                     $userName = $pc->user->name ?? 'N/A';
                     $department = $pc->department ?: ($pc->user->department ?? 'N/A');
                     $jobNo = $pc->job_number ?: '-';

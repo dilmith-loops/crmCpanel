@@ -303,7 +303,7 @@ class PettyCashNotification extends Notification
     public function toArray(object $notifiable): array
     {
         $actorName = $this->actor->name ?? 'System';
-        $ref = $this->pettyCash->reference_number;
+        $ref = $this->pettyCash->display_reference;
         $message = "";
 
         switch ($this->action) {

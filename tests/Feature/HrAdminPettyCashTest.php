@@ -125,10 +125,11 @@ class HrAdminPettyCashTest extends TestCase
             'status' => 'pending_hod',
         ]);
 
-        // HR Admin sees the request in approvals
+        // HR Admin sees the request in approvals without a pre-generated petty cash number
         $viewResponse = $this->actingAs($this->hrAdmin)->get(route('petty-cash.index', ['scope' => 'approvals']));
         $viewResponse->assertOk();
-        $viewResponse->assertSee('PC-2026-8001');
+        $viewResponse->assertSee('Pending request');
+        $viewResponse->assertDontSee('PC-2026-8001');
 
         // HR Admin approves request
         $approveResponse = $this->actingAs($this->hrAdmin)->post(route('petty-cash.hodApprove', $request));
@@ -262,5 +263,101 @@ class HrAdminPettyCashTest extends TestCase
         $this->assertEquals($loneHrAdmin->id, $request->user_id);
         $this->assertNull($request->hod_id);
         $this->assertEquals('pending_super_admin', $request->status);
+    }
+
+    public function test_petty_cash_shows_pending_request_until_finance_approves_and_generates_sequential_number(): void
+    {
+        $year = date('Y');
+        $dummySig = 'data:image/png;base64,iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mNk+M9QDwADhgGAWjR9awAAAABJRU5ErkJggg==';
+
+        // 1. Staff submits two petty cash requests (second stays pending/null to verify sequence calculation)
+        $this->actingAs($this->staffUnderHr)->post(route('petty-cash.store'), [
+            'is_iou' => 0,
+            'items' => [
+                [
+                    'expense_category_id' => $this->category->id,
+                    'amount' => 1200,
+                    'description' => 'First pending claim',
+                ],
+            ],
+        ])->assertRedirect();
+
+        $first = PettyCashRequest::orderBy('id', 'asc')->first();
+        $this->assertNull($first->reference_number);
+        $this->assertSame('Pending request', $first->display_reference);
+
+        $this->actingAs($this->staffUnderHr)->post(route('petty-cash.store'), [
+            'is_iou' => 0,
+            'items' => [
+                [
+                    'expense_category_id' => $this->category->id,
+                    'amount' => 800,
+                    'description' => 'Second pending claim',
+                ],
+            ],
+        ])->assertRedirect();
+
+        $second = PettyCashRequest::orderBy('id', 'desc')->first();
+        $this->assertNull($second->reference_number);
+
+        // UI & Voucher show 'Pending request' and no PC- number
+        $this->actingAs($this->staffUnderHr)
+            ->get(route('petty-cash.index'))
+            ->assertOk()
+            ->assertSee('Pending request')
+            ->assertDontSee("PC-{$year}-");
+
+        $this->actingAs($this->staffUnderHr)
+            ->get(route('petty-cash.download-secure', $first->getSecureVoucherToken()))
+            ->assertOk()
+            ->assertSee('Pending request')
+            ->assertDontSee("PC-{$year}-");
+
+        // 2. HOD approves -> still null and Pending request
+        $this->actingAs($this->hrAdmin)->post(route('petty-cash.hodApprove', $first))->assertRedirect();
+        $first->refresh();
+        $this->assertEquals('pending_super_admin', $first->status);
+        $this->assertNull($first->reference_number);
+        $this->assertSame('Pending request', $first->display_reference);
+
+        // 3. Finance escalates to Management & Management approves -> still null and Pending request
+        $this->actingAs($this->financeAdmin)->post(route('petty-cash.sendToManagement', $first), [
+            'management_notes' => 'Needs exec signoff',
+        ])->assertRedirect();
+        $first->refresh();
+        $this->assertEquals('pending_management', $first->status);
+        $this->assertNull($first->reference_number);
+
+        $this->actingAs($this->management)->post(route('petty-cash.managementApprove', $first), [
+            'management_notes' => 'Approved by Management',
+        ])->assertRedirect();
+        $first->refresh();
+        $this->assertEquals('pending_super_admin', $first->status);
+        $this->assertNull($first->reference_number);
+
+        // 4. Finance approves first request -> assigns PC-YYYY-0001 despite second row having NULL
+        $this->actingAs($this->financeAdmin)->post(route('petty-cash.adminApprove', $first), [
+            'signature' => $dummySig,
+        ])->assertRedirect();
+
+        $first->refresh();
+        $this->assertEquals('approved', $first->status);
+        $this->assertSame("PC-{$year}-0001", $first->reference_number);
+        $this->assertSame("PC-{$year}-0001", $first->display_reference);
+
+        $this->actingAs($this->staffUnderHr)
+            ->get(route('petty-cash.index'))
+            ->assertOk()
+            ->assertSee("PC-{$year}-0001")
+            ->assertSee('Pending request');
+
+        // 5. Second request still pending -> later Finance approval assigns PC-YYYY-0002
+        $this->actingAs($this->hrAdmin)->post(route('petty-cash.hodApprove', $second))->assertRedirect();
+        $this->actingAs($this->financeAdmin)->post(route('petty-cash.adminApprove', $second), [
+            'signature' => $dummySig,
+        ])->assertRedirect();
+
+        $second->refresh();
+        $this->assertSame("PC-{$year}-0002", $second->reference_number);
     }
 }

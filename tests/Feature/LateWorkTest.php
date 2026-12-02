@@ -1362,6 +1362,7 @@ class LateWorkTest extends TestCase
             'dept_id' => $this->dept->id,
             'date' => $sat,
             'job_number' => 'JOB-PICKME-NO-AMT',
+            'reason' => 'Weekend campaign wrap-up',
             'start_time' => '09:00',
             'finish_time' => '17:30',
             'meal' => '1',
@@ -1405,6 +1406,7 @@ class LateWorkTest extends TestCase
             'dept_id' => $this->dept->id,
             'date' => $sat,
             'job_number' => 'JOB-PICKME-NO-FILE',
+            'reason' => 'Weekend deployment support',
             'start_time' => '09:00',
             'finish_time' => '17:30',
             'taxi' => '1',
@@ -1825,30 +1827,40 @@ class LateWorkTest extends TestCase
         $staffResp->assertDontSee('Edit Request');
     }
 
-    public function test_staff_can_submit_late_work_request_without_reason(): void
+    public function test_staff_cannot_submit_late_work_request_without_reason_or_job_number(): void
     {
         Mail::fake();
 
-        $payload = [
+        $missingReason = [
             'type' => 'late',
             'dept_id' => $this->dept->id,
             'date' => Carbon::now()->next(Carbon::TUESDAY)->toDateString(),
             'job_number' => 'LI-9999',
-            'job_label' => 'Optional Reason Project',
+            'job_label' => 'Required Reason Project',
             'reason' => '',
             'finish_time' => '22:00',
             'hod_id' => $this->hod->id,
         ];
 
-        $response = $this->actingAs($this->staff)->post(route('late-work.store'), $payload);
+        $this->actingAs($this->staff)
+            ->post(route('late-work.store'), $missingReason)
+            ->assertSessionHasErrors('reason');
 
-        $response->assertRedirect(route('late-work.index', ['tab' => 'mine']));
-        $this->assertDatabaseHas('late_work_requests', [
-            'user_id' => $this->staff->id,
-            'job_number' => 'LI-9999',
-            'reason' => null,
-            'status' => 'pending',
-        ]);
+        $missingJob = [
+            'type' => 'late',
+            'dept_id' => $this->dept->id,
+            'date' => Carbon::now()->next(Carbon::TUESDAY)->toDateString(),
+            'job_number' => '',
+            'reason' => 'Important deliverable',
+            'finish_time' => '22:00',
+            'hod_id' => $this->hod->id,
+        ];
+
+        $this->actingAs($this->staff)
+            ->post(route('late-work.store'), $missingJob)
+            ->assertSessionHasErrors('job_number');
+
+        $this->assertDatabaseCount('late_work_requests', 0);
     }
 
     public function test_it_admin_can_update_late_work_request_with_empty_reason(): void
@@ -2234,8 +2246,147 @@ class LateWorkTest extends TestCase
 
         $response = $this->actingAs($this->staff)->get(route('petty-cash.index'));
         $response->assertStatus(200);
-        $response->assertSee('PC-2026-BUTTON-WT');
+        $response->assertSee('Pending request');
+        $response->assertDontSee('PC-2026-BUTTON-WT');
         $response->assertSee("openEditPettyCashModal({$pettyCash->id})", false);
+    }
+
+    public function test_it_hr_and_management_can_add_and_remove_manual_job_numbers_and_other_roles_are_forbidden(): void
+    {
+        $itAdmin = User::factory()->create([
+            'name' => 'IT Admin Jobs',
+            'email' => 'it-jobs@test.com',
+            'role' => 'IT Admin',
+        ]);
+
+        // IT Admin, HR Admin, and Management see the Manual Jobs tab
+        foreach ([$itAdmin, $this->hrAdmin, $this->management] as $allowedUser) {
+            $this->actingAs($allowedUser)
+                ->get(route('late-work.index'))
+                ->assertStatus(200)
+                ->assertSee('Manual Jobs')
+                ->assertSee(route('late-work.custom-jobs.store'));
+        }
+
+        foreach ([$this->staff, $this->hod, $this->admin] as $otherUser) {
+            $this->actingAs($otherUser)
+                ->get(route('late-work.index'))
+                ->assertStatus(200)
+                ->assertDontSee('Manual Job Numbers');
+
+            $this->actingAs($otherUser)
+                ->post(route('late-work.custom-jobs.store'), [
+                    'job_no' => 'UNAUTH-01',
+                    'job_label' => 'Blocked',
+                ])
+                ->assertStatus(403);
+
+            $this->actingAs($otherUser)
+                ->delete(route('late-work.custom-jobs.destroy'), [
+                    'job_no' => 'UNAUTH-01',
+                ])
+                ->assertStatus(403);
+        }
+
+        // IT Admin adds a manual job number (including slashes)
+        $this->actingAs($itAdmin)
+            ->post(route('late-work.custom-jobs.store'), [
+                'job_no' => 'LOOPS/IT/2026-01',
+                'job_label' => 'Core Server Upgrade',
+            ])
+            ->assertRedirect(route('late-work.index', ['tab' => 'jobs']));
+
+        // HR Admin and Management can also add manual job numbers
+        $this->actingAs($this->hrAdmin)
+            ->post(route('late-work.custom-jobs.store'), [
+                'job_no' => 'LOOPS/HR/2026-01',
+                'job_label' => 'Annual HR Offsite',
+            ])
+            ->assertRedirect(route('late-work.index', ['tab' => 'jobs']));
+
+        $this->actingAs($this->management)
+            ->post(route('late-work.custom-jobs.store'), [
+                'job_no' => 'LOOPS/MGMT/2026-01',
+                'job_label' => 'Executive Strategy',
+            ])
+            ->assertRedirect(route('late-work.index', ['tab' => 'jobs']));
+
+        $saved = json_decode(Setting::get('late_work_custom_jobs'), true);
+        $this->assertCount(3, $saved);
+        $this->assertSame('LOOPS/IT/2026-01', $saved[0]['no']);
+        $this->assertSame('LOOPS/HR/2026-01', $saved[1]['no']);
+        $this->assertSame('LOOPS/MGMT/2026-01', $saved[2]['no']);
+
+        // Staff sees the newly added manual jobs in the Job Number selector
+        $this->actingAs($this->staff)
+            ->get(route('late-work.index'))
+            ->assertStatus(200)
+            ->assertSee('LOOPS/IT/2026-01')
+            ->assertSee('LOOPS/HR/2026-01')
+            ->assertSee('LOOPS/MGMT/2026-01');
+
+        // IT Admin, HR Admin, and Management can remove manual job numbers
+        $this->actingAs($itAdmin)
+            ->delete(route('late-work.custom-jobs.destroy'), ['job_no' => 'LOOPS/IT/2026-01'])
+            ->assertRedirect(route('late-work.index', ['tab' => 'jobs']));
+
+        $this->actingAs($this->hrAdmin)
+            ->delete(route('late-work.custom-jobs.destroy'), ['job_no' => 'LOOPS/HR/2026-01'])
+            ->assertRedirect(route('late-work.index', ['tab' => 'jobs']));
+
+        $this->actingAs($this->management)
+            ->delete(route('late-work.custom-jobs.destroy'), ['job_no' => 'LOOPS/MGMT/2026-01'])
+            ->assertRedirect(route('late-work.index', ['tab' => 'jobs']));
+
+        $afterDelete = json_decode(Setting::get('late_work_custom_jobs'), true);
+        $this->assertCount(0, $afterDelete);
+    }
+
+    public function test_work_tracker_linked_petty_cash_stays_pending_request_until_finance_approves(): void
+    {
+        Mail::fake();
+        $year = date('Y');
+        $mealCat = ExpenseCategory::firstOrCreate(['name' => 'Meal allowance'], ['status' => 'active']);
+        $sat = now()->next(\Carbon\Carbon::SATURDAY)->toDateString();
+
+        $this->actingAs($this->staff)->post(route('late-work.store'), [
+            'type' => 'weekend',
+            'dept_id' => $this->dept->id,
+            'date' => $sat,
+            'start_time' => '09:00',
+            'finish_time' => '21:00',
+            'job_number' => 'JOB-WT-PEND',
+            'reason' => 'Late release support',
+            'meal' => '1',
+            'petty_cash_items' => [
+                [
+                    'expense_category_id' => $mealCat->id,
+                    'amount' => 1000.00,
+                    'description' => 'Dinner meal allowance',
+                    'attendees' => [],
+                ],
+            ],
+        ])->assertRedirect();
+
+        $lateWork = LateWorkRequest::where('job_number', 'JOB-WT-PEND')->firstOrFail();
+        $pettyCash = PettyCashRequest::where('late_work_request_id', $lateWork->id)->first();
+
+        $this->assertNotNull($pettyCash);
+        $this->assertNull($pettyCash->reference_number);
+        $this->assertSame('Pending request', $pettyCash->display_reference);
+
+        $this->actingAs($this->staff)
+            ->get(route('late-work.index'))
+            ->assertOk()
+            ->assertSee('Petty Cash: Pending request')
+            ->assertDontSee("Petty Cash: PC-{$year}-");
+
+        // HOD approves Late Work -> linked Petty Cash moves to pending_super_admin but keeps reference_number = null
+        $this->actingAs($this->hod)->post(route('late-work.approve', $lateWork))->assertRedirect();
+        $pettyCash->refresh();
+        $this->assertEquals('pending_super_admin', $pettyCash->status);
+        $this->assertNull($pettyCash->reference_number);
+        $this->assertSame('Pending request', $pettyCash->display_reference);
     }
 }
 

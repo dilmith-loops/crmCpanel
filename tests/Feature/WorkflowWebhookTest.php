@@ -172,18 +172,33 @@ class WorkflowWebhookTest extends TestCase
             $webhookUrl => Http::response(['received' => true], 200),
         ]);
 
-        $user = User::factory()->create([
-            'role' => 'Super Admin'
+        $itAdmin = User::factory()->create([
+            'role' => 'IT Admin',
+        ]);
+        $nonItUser = User::factory()->create([
+            'role' => 'Finance Admin',
         ]);
 
         $deal = Deal::create([
             'title' => 'Manual Sync Deal',
             'stage' => 'Working on pitch',
             'revenue' => 120000,
-            'user_id' => $user->id,
+            'user_id' => $itAdmin->id,
         ]);
 
-        $response = $this->actingAs($user)->post(route('jobs.send-webhook', $deal->id));
+        // Non-IT-Admin cannot see Sync Webhook or trigger it
+        $this->actingAs($nonItUser)->get(route('jobs.index'))
+            ->assertStatus(200)
+            ->assertDontSee('Sync Webhook');
+        $this->actingAs($nonItUser)->post(route('jobs.send-webhook', $deal->id))
+            ->assertStatus(403);
+
+        // IT Admin sees Sync Webhook and can trigger it
+        $this->actingAs($itAdmin)->get(route('jobs.index'))
+            ->assertStatus(200)
+            ->assertSee('Sync Webhook');
+
+        $response = $this->actingAs($itAdmin)->post(route('jobs.send-webhook', $deal->id));
 
         $response->assertSessionHas('success');
 

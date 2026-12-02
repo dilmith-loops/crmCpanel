@@ -66,6 +66,7 @@ class PettyCashRequest extends Model
         'signature_url',
         'settlement_signature_url',
         'status_label',
+        'display_reference',
     ];
 
     public function getIssuedNotesTotalAttribute()
@@ -216,9 +217,45 @@ class PettyCashRequest extends Model
     public static function generateReferenceNumber()
     {
         $year = date('Y');
-        $last = self::whereYear('created_at', $year)->orderBy('id', 'desc')->first();
-        $sequence = $last ? ((int) substr($last->reference_number, -4)) + 1 : 1;
-        return 'PC-' . $year . '-' . str_pad($sequence, 4, '0', STR_PAD_LEFT);
+        $prefix = "PC-{$year}-";
+        $existingRefs = self::where('reference_number', 'like', $prefix . '%')
+            ->pluck('reference_number');
+
+        $maxSequence = 0;
+        foreach ($existingRefs as $ref) {
+            $suffix = substr($ref, strlen($prefix));
+            if (ctype_digit($suffix)) {
+                $maxSequence = max($maxSequence, (int) $suffix);
+            }
+        }
+
+        return $prefix . str_pad($maxSequence + 1, 4, '0', STR_PAD_LEFT);
+    }
+
+    /**
+     * Determine whether Finance has approved this request.
+     */
+    public function isFinanceApproved(): bool
+    {
+        return in_array($this->status, [
+            'approved',
+            'iou_issued',
+            'pending_settlement',
+            'pending_settlement_hod',
+            'settled',
+        ], true);
+    }
+
+    /**
+     * Reference / voucher number to show across UI, notifications, and PDFs.
+     */
+    public function getDisplayReferenceAttribute(): string
+    {
+        if (empty($this->reference_number) || !$this->isFinanceApproved()) {
+            return 'Pending request';
+        }
+
+        return $this->reference_number;
     }
 
     /**

@@ -36,7 +36,7 @@ class PettyCashVoucherMail extends Mailable
      */
     public function build()
     {
-        $ref = $this->pettyCash->reference_number;
+        $ref = $this->pettyCash->display_reference;
         $amountStr = "LKR " . number_format($this->pettyCash->total_amount, 2);
         $isIou = $this->pettyCash->isIOU();
         $typeStr = $isIou ? 'IOU Request' : 'Petty Cash Request';
@@ -247,7 +247,9 @@ class PettyCashVoucherMail extends Mailable
 
         try {
             $this->pettyCash->loadMissing('user', 'hod', 'items.category');
-            $ref = $this->pettyCash->reference_number;
+            $ref = $this->pettyCash->isFinanceApproved() && !empty($this->pettyCash->reference_number)
+                ? $this->pettyCash->reference_number
+                : ('Pending_Request_' . $this->pettyCash->id);
 
             $tempDir = storage_path('app/temp');
             if (!file_exists($tempDir)) {

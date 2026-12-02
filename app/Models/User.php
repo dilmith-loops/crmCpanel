@@ -265,6 +265,15 @@ class User extends Authenticatable
 
 
     /**
+     * Check if user is authorized to manage manual job numbers.
+     * Allowed for IT Admin, HR Admin, and Management.
+     */
+    public function canManageManualJobs(): bool
+    {
+        return $this->isITAdmin() || $this->isHRAdmin() || $this->isManagement();
+    }
+
+    /**
      * Check if user can manage Late & Weekend Work setup (departments, HODs, jobs).
      */
     public function canManageLateWorkSetup(): bool

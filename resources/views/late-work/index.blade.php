@@ -226,33 +226,6 @@
 @section('content')
 <div class="max-w-5xl mx-auto py-4 sm:py-6 px-3 sm:px-6 lg:px-8 space-y-6 lw-wrap" x-data="lateWorkApp()">
 
-    <!-- Alerts / Flash Messages -->
-    @if(session('success'))
-        <div class="bg-emerald-50 border border-emerald-300 text-emerald-800 px-4 py-3 rounded-xl flex items-center justify-between shadow-sm animate-fade-in">
-            <div class="flex items-center gap-2">
-                <i class="fas fa-check-circle text-emerald-600 text-lg"></i>
-                <span class="text-sm font-medium">{{ session('success') }}</span>
-            </div>
-            <button type="button" @click="$el.parentElement.remove()" class="text-emerald-600 hover:text-emerald-800">
-                <i class="fas fa-times"></i>
-            </button>
-        </div>
-    @endif
-
-    @if(session('error') || $errors->any())
-        <div class="bg-rose-50 border border-rose-300 text-rose-800 px-4 py-3 rounded-xl flex items-center justify-between shadow-sm animate-fade-in">
-            <div class="flex items-center gap-2">
-                <i class="fas fa-exclamation-circle text-rose-600 text-lg"></i>
-                <span class="text-sm font-medium">
-                    {{ session('error') ?: $errors->first() }}
-                </span>
-            </div>
-            <button type="button" @click="$el.parentElement.remove()" class="text-rose-600 hover:text-rose-800">
-                <i class="fas fa-times"></i>
-            </button>
-        </div>
-    @endif
-
     <!-- Header Banner -->
     <header class="bg-white border border-[#D9DCE5] rounded-2xl p-5 sm:p-7 shadow-sm flex flex-col md:flex-row md:items-center justify-between gap-4">
         <div>
@@ -351,6 +324,19 @@
             <span>Calendar Settings</span>
             <span class="bg-[#FBEBD2] text-[#B86A00] text-[10px] font-bold px-1.5 py-0.5 rounded-md border border-[#F1C888]/60">
                 HR/IT
+            </span>
+        </button>
+        @endif
+
+        @if($canManageManualJobs)
+        <button type="button"
+                @click="setTab('jobs')"
+                :class="activeTab === 'jobs' ? 'border-[#B86A00] text-[#1A1E2C] font-bold' : 'border-transparent text-[#5D6375] hover:text-[#1A1E2C] font-medium'"
+                class="px-4 py-2.5 border-b-2 text-sm transition-all whitespace-nowrap flex items-center gap-2">
+            <i class="fas fa-briefcase text-xs"></i>
+            <span>Manual Jobs</span>
+            <span class="bg-orange-100 text-orange-800 text-[10px] font-bold px-1.5 py-0.5 rounded-md border border-orange-200">
+                IT/HR/Mgmt
             </span>
         </button>
         @endif
@@ -549,21 +535,14 @@
                         </div>
                     </div>
 
-                    <!-- Public Holiday Checkbox (Weekend Mode) -->
-                    <div x-show="type === 'weekend'" x-cloak class="pt-1">
-                        <label class="inline-flex items-center gap-2 p-2 bg-[#F4F5F8] border border-[#D9DCE5] rounded-lg cursor-pointer text-xs font-semibold text-[#1A1E2C] w-full">
-                            <input type="checkbox" name="is_holiday" value="1" x-model="isHoliday" @change="checkEligibility()"
-                                   class="rounded text-[#B86A00] focus:ring-[#B86A00] w-4 h-4">
-                            <span>This is a public holiday</span>
-                        </label>
-                    </div>
+                    <input type="hidden" name="is_holiday" :value="isHoliday ? '1' : '0'">
                 </div>
             </div>
 
             <!-- Job Number Selection (Select2 Multi-select) -->
             <div class="space-y-1.5">
                 <div class="flex items-center justify-between">
-                    <label for="job_number_select" class="text-xs font-bold text-[#5D6375] uppercase tracking-wider">Job Number &amp; Project</label>
+                    <label for="job_number_select" class="text-xs font-bold text-[#5D6375] uppercase tracking-wider">Job Number &amp; Project <span class="text-rose-600">*</span></label>
                     <span class="text-[11px] text-[#5D6375]">Select one or multiple jobs</span>
                 </div>
                 <div x-ignore class="relative">
@@ -630,8 +609,8 @@
 
             <!-- Reason Field -->
             <div class="space-y-1.5">
-                <label for="reason" class="text-xs font-bold text-[#5D6375] uppercase tracking-wider">Reason <span class="text-[11px] font-normal text-[#8A90A2] lowercase">(optional)</span></label>
-                <textarea name="reason" id="reason" maxlength="600" rows="3" x-model="reason"
+                <label for="reason" class="text-xs font-bold text-[#5D6375] uppercase tracking-wider">Reason <span class="text-rose-600">*</span></label>
+                <textarea name="reason" id="reason" maxlength="600" rows="3" x-model="reason" required
                           :placeholder="type === 'weekend' ? 'What needs to be done that day, and why it cannot wait until the next working day.' : 'What needs to be finished tonight, and why it cannot wait until tomorrow.'"
                           class="w-full bg-[#F4F5F8] border border-[#D9DCE5] rounded-lg p-3 text-sm text-[#1A1E2C] focus:outline-none focus:ring-2 focus:ring-[#B86A00]"></textarea>
                 <div class="flex justify-between text-[11px] text-[#5D6375]">
@@ -684,26 +663,8 @@
                 </div>
             </div>
 
-            <!-- Weekend & Holiday Work Mode: WFH Option -->
-            <div x-show="type === 'weekend'" x-cloak class="p-4 bg-[#F4F5F8] border border-[#D9DCE5] rounded-xl flex items-center justify-between gap-4 transition-all">
-                <div class="flex items-center gap-3">
-                    <div class="w-10 h-10 rounded-xl bg-indigo-50 border border-indigo-200 text-indigo-600 flex items-center justify-center text-lg flex-shrink-0">
-                        <i class="fas fa-laptop-house"></i>
-                    </div>
-                    <div>
-                        <b class="text-sm text-[#1A1E2C] block font-semibold">Working from Home (WFH)</b>
-                        <small class="text-xs text-[#5D6375]">Check this if working remotely for this weekend or holiday shift</small>
-                    </div>
-                </div>
-                <label class="relative inline-flex items-center cursor-pointer select-none">
-                    <input type="checkbox" name="is_wfh" value="1" x-model="isWfh" @change="onWfhChange()"
-                           class="w-5 h-5 rounded text-[#B86A00] focus:ring-[#B86A00] border-[#D9DCE5]">
-                    <span class="ml-2 text-xs font-bold text-[#1A1E2C]">WFH</span>
-                </label>
-            </div>
-
-            <!-- Allowances Checkboxes (Hidden when WFH on weekend/holiday) -->
-            <div class="space-y-2" x-show="type === 'late' || !isWfh" x-cloak>
+            <!-- Allowances Checkboxes -->
+            <div class="space-y-2">
                 <span class="text-xs font-bold text-[#5D6375] uppercase tracking-wider block">Allowances</span>
                 <div class="grid grid-cols-1 sm:grid-cols-2 gap-3">
                     <label class="flex items-center gap-3 border border-[#D9DCE5] rounded-xl p-3.5 cursor-pointer transition-all bg-[#F4F5F8]"
@@ -759,12 +720,6 @@
                 <p class="text-xs text-rose-600 font-medium" x-show="eligibilityWarning" x-text="eligibilityWarning"></p>
             </div>
 
-            <!-- WFH Notice when WFH is checked on weekend/holiday -->
-            <div x-show="type === 'weekend' && isWfh" x-cloak class="p-3.5 bg-indigo-50/70 border border-indigo-200 rounded-xl text-xs text-indigo-900 flex items-center gap-2.5">
-                <i class="fas fa-info-circle text-indigo-600 text-sm flex-shrink-0"></i>
-                <span>Working from Home (WFH): Meal allowance and PickMe ride home options are excluded for remote work.</span>
-            </div>
-
             <!-- Weekend Only: Lieu Leave Selection -->
             <div x-show="type === 'weekend'" x-cloak class="space-y-2">
                 <div class="flex items-center justify-between">
@@ -795,20 +750,7 @@
                     </div>
                 </div>
 
-                <select name="lieu" id="lieu" x-model="lieu"
-                        class="w-full bg-[#F4F5F8] border border-[#D9DCE5] rounded-lg px-3 py-2.5 text-sm font-medium text-[#1A1E2C] focus:outline-none focus:ring-2 focus:ring-[#B86A00]"
-                        :class="weekendDurationHours < 4 ? 'opacity-60 cursor-not-allowed bg-gray-100' : ''"
-                        :disabled="weekendDurationHours < 4">
-                    <option value="" :selected="weekendDurationHours < 4">No Leave (Minimum 4 hours required)</option>
-                    <option value="half" :disabled="weekendDurationHours < 4">Half Day Leave (0.5 day - Min 4 hrs)</option>
-                    <option value="full" :disabled="weekendDurationHours < 8">Full Day Leave (1.0 day - Min 8 hrs)</option>
-                    <option value="one_and_half" :disabled="weekendDurationHours < 12">1 Day & Half Day Leave (1.5 days - Min 12 hrs)</option>
-                </select>
-                <!-- Hidden input if disabled to ensure empty string is submitted -->
-                <template x-if="weekendDurationHours < 4">
-                    <input type="hidden" name="lieu" value="">
-                </template>
-                <span class="text-xs text-[#5D6375] block">Policy: &lt;4 hrs = No leave &bull; 4+ hrs = Half day &bull; 8+ hrs = Full day &bull; 12+ hrs = 1.5 days</span>
+                <input type="hidden" name="lieu" :value="lieu">
             </div>
 
             <!-- Weekday Only: Expected Next Day Clock-in Readout & Policy Table -->
@@ -838,80 +780,6 @@
                             <div class="text-[#1A1E2C] font-extrabold text-base flex items-center gap-2">
                                 <span x-text="nextDayReportText"></span>
                                 <span class="text-xs font-normal text-[#5D6375]" x-show="nextDayDateText" x-text="'(' + nextDayDateText + ')'"></span>
-                            </div>
-                        </div>
-                    </div>
-                    <div class="text-left sm:text-right sm:border-l sm:border-[#D9DCE5] sm:pl-3">
-                        <span class="inline-block px-2.5 py-1 rounded-md text-xs font-semibold"
-                              :class="{
-                                  'bg-amber-100 text-[#B86A00]': nextDayReportKey === '10am' || nextDayReportKey === '11am',
-                                  'bg-emerald-100 text-emerald-800': nextDayReportKey === 'half' || nextDayReportKey === 'full',
-                                  'bg-slate-200 text-slate-700': nextDayReportKey === 'normal'
-                              }"
-                              x-text="nextDayPolicyText">
-                        </span>
-                    </div>
-                </div>
-
-                <!-- Official Weekday Policy Table Card -->
-                <div class="bg-white rounded-xl border border-[#D9DCE5] overflow-hidden shadow-sm">
-                    <div class="bg-[#F4F5F8] px-3.5 py-2 border-b border-[#D9DCE5] flex items-center justify-between font-bold text-xs text-[#1A1E2C]">
-                        <span class="flex items-center gap-1.5">
-                            <i class="fas fa-table-list text-[#B86A00]"></i>
-                            <span>Sign Out Time</span>
-                        </span>
-                        <span>Time to report to work</span>
-                    </div>
-                    <div class="divide-y divide-[#ECEEF3] text-xs">
-                        <!-- Bracket 1: 9.00 p.m. - 10.30 p.m. -->
-                        <div class="px-3.5 py-2 flex items-center justify-between transition-colors"
-                             :class="nextDayReportKey === '10am' ? 'bg-amber-50/80 font-bold text-[#B86A00]' : 'text-[#5D6375]'">
-                            <div class="flex items-center gap-2">
-                                <span class="w-2 h-2 rounded-full" :class="nextDayReportKey === '10am' ? 'bg-[#B86A00]' : 'bg-[#D9DCE5]'"></span>
-                                <span>Between 9.00 p.m. - 10.30 p.m.</span>
-                            </div>
-                            <div class="flex items-center gap-2 font-semibold" :class="nextDayReportKey === '10am' ? 'text-[#B86A00]' : 'text-[#1A1E2C]'">
-                                <span>10.00 a.m.</span>
-                                <i class="fas fa-check-circle text-xs text-[#B86A00]" x-show="nextDayReportKey === '10am'"></i>
-                            </div>
-                        </div>
-
-                        <!-- Bracket 2: 10.31 p.m. – 12.00 p.m. (Midnight) -->
-                        <div class="px-3.5 py-2 flex items-center justify-between transition-colors"
-                             :class="nextDayReportKey === '11am' ? 'bg-amber-50/80 font-bold text-[#B86A00]' : 'text-[#5D6375]'">
-                            <div class="flex items-center gap-2">
-                                <span class="w-2 h-2 rounded-full" :class="nextDayReportKey === '11am' ? 'bg-[#B86A00]' : 'bg-[#D9DCE5]'"></span>
-                                <span>Between 10.31 p.m. – 12.00 p.m.</span>
-                            </div>
-                            <div class="flex items-center gap-2 font-semibold" :class="nextDayReportKey === '11am' ? 'text-[#B86A00]' : 'text-[#1A1E2C]'">
-                                <span>11.00 a.m.</span>
-                                <i class="fas fa-check-circle text-xs text-[#B86A00]" x-show="nextDayReportKey === '11am'"></i>
-                            </div>
-                        </div>
-
-                        <!-- Bracket 3: 12.01 – 3.00 a.m. -->
-                        <div class="px-3.5 py-2 flex items-center justify-between transition-colors"
-                             :class="nextDayReportKey === 'half' ? 'bg-emerald-50/80 font-bold text-emerald-800' : 'text-[#5D6375]'">
-                            <div class="flex items-center gap-2">
-                                <span class="w-2 h-2 rounded-full" :class="nextDayReportKey === 'half' ? 'bg-emerald-600' : 'bg-[#D9DCE5]'"></span>
-                                <span>Between 12.01 – 3.00 a.m.</span>
-                            </div>
-                            <div class="flex items-center gap-2 font-semibold" :class="nextDayReportKey === 'half' ? 'text-emerald-800' : 'text-[#1A1E2C]'">
-                                <span>Half day off</span>
-                                <i class="fas fa-check-circle text-xs text-emerald-700" x-show="nextDayReportKey === 'half'"></i>
-                            </div>
-                        </div>
-
-                        <!-- Bracket 4: Beyond 3.00 a.m. -->
-                        <div class="px-3.5 py-2 flex items-center justify-between transition-colors"
-                             :class="nextDayReportKey === 'full' ? 'bg-emerald-50/80 font-bold text-emerald-800' : 'text-[#5D6375]'">
-                            <div class="flex items-center gap-2">
-                                <span class="w-2 h-2 rounded-full" :class="nextDayReportKey === 'full' ? 'bg-emerald-600' : 'bg-[#D9DCE5]'"></span>
-                                <span>Beyond 3.00 a.m.</span>
-                            </div>
-                            <div class="flex items-center gap-2 font-semibold" :class="nextDayReportKey === 'full' ? 'text-emerald-800' : 'text-[#1A1E2C]'">
-                                <span>Full day off</span>
-                                <i class="fas fa-check-circle text-xs text-emerald-700" x-show="nextDayReportKey === 'full'"></i>
                             </div>
                         </div>
                     </div>
@@ -1261,11 +1129,11 @@
                             @if($req->pettyCashRequest)
                                 <a href="{{ route('petty-cash.index') }}" 
                                    class="inline-flex items-center gap-1.5 px-2.5 py-0.5 rounded-full text-[11px] font-bold bg-amber-100 text-amber-900 border border-amber-300 hover:bg-amber-200 transition"
-                                   title="Linked Petty Cash Request: {{ $req->pettyCashRequest->reference_number }}">
+                                   title="Linked Petty Cash Request: {{ $req->pettyCashRequest->display_reference }}">
                                     <i class="fas fa-wallet text-[#B86A00] text-[10px]"></i>
-                                    <span>Petty Cash: {{ $req->pettyCashRequest->reference_number }}</span>
+                                    <span>Petty Cash: {{ $req->pettyCashRequest->display_reference }}</span>
                                     <span class="text-[10px] uppercase font-mono px-1 py-0.2 rounded bg-white text-gray-700">
-                                        {{ str_replace('_', ' ', $req->pettyCashRequest->status) }}
+                                        {{ $req->pettyCashRequest->status_label }}
                                     </span>
                                 </a>
                             @endif
@@ -1496,13 +1364,13 @@
                                         <div class="flex items-center gap-2">
                                             <span class="font-bold text-amber-950">Linked Petty Cash Request:</span>
                                             <a href="{{ route('petty-cash.index') }}" target="_blank" class="font-mono font-bold text-[#B86A00] hover:underline">
-                                                {{ $r->pettyCashRequest->reference_number }}
+                                                {{ $r->pettyCashRequest->display_reference }}
                                             </a>
                                             <span class="px-2 py-0.5 rounded-full text-[10px] font-bold bg-[#B86A00] text-white">Work Tracker</span>
                                         </div>
                                         <div class="text-[11px] text-amber-900 mt-0.5">
                                             Amount: <b>Rs. {{ number_format($r->pettyCashRequest->total_amount, 2) }}</b>
-                                            &bull; Status: <span class="capitalize">{{ str_replace('_', ' ', $r->pettyCashRequest->status) }}</span>
+                                            &bull; Status: <span>{{ $r->pettyCashRequest->status_label }}</span>
                                             &bull; <span class="font-semibold text-emerald-800"><i class="fas fa-bolt text-emerald-600"></i> Approving this shift will automatically approve the HOD stage of this petty cash voucher.</span>
                                         </div>
                                     </div>
@@ -1797,11 +1665,11 @@
                             @if($r->pettyCashRequest)
                                 <a href="{{ route('petty-cash.index') }}" 
                                    class="inline-flex items-center gap-1.5 px-2 py-0.5 rounded-full text-[11px] font-bold bg-amber-100 text-amber-900 border border-amber-300 hover:bg-amber-200 transition"
-                                   title="Linked Petty Cash Request: {{ $r->pettyCashRequest->reference_number }}">
+                                   title="Linked Petty Cash Request: {{ $r->pettyCashRequest->display_reference }}">
                                     <i class="fas fa-wallet text-[#B86A00] text-[10px]"></i>
-                                    <span>Petty Cash: {{ $r->pettyCashRequest->reference_number }}</span>
+                                    <span>Petty Cash: {{ $r->pettyCashRequest->display_reference }}</span>
                                     <span class="text-[10px] uppercase font-mono px-1 py-0.2 rounded bg-white text-gray-700">
-                                        {{ str_replace('_', ' ', $r->pettyCashRequest->status) }}
+                                        {{ $r->pettyCashRequest->status_label }}
                                     </span>
                                 </a>
                             @endif
@@ -2064,11 +1932,11 @@
                             @if($r->pettyCashRequest)
                                 <a href="{{ route('petty-cash.index') }}" 
                                    class="inline-flex items-center gap-1.5 px-2 py-0.5 rounded-full text-[11px] font-bold bg-amber-100 text-amber-900 border border-amber-300 hover:bg-amber-200 transition"
-                                   title="Linked Petty Cash Request: {{ $r->pettyCashRequest->reference_number }}">
+                                   title="Linked Petty Cash Request: {{ $r->pettyCashRequest->display_reference }}">
                                     <i class="fas fa-wallet text-[#B86A00] text-[10px]"></i>
-                                    <span>Petty Cash: {{ $r->pettyCashRequest->reference_number }}</span>
+                                    <span>Petty Cash: {{ $r->pettyCashRequest->display_reference }}</span>
                                     <span class="text-[10px] uppercase font-mono px-1 py-0.2 rounded bg-white text-gray-700">
-                                        {{ str_replace('_', ' ', $r->pettyCashRequest->status) }}
+                                        {{ $r->pettyCashRequest->status_label }}
                                     </span>
                                 </a>
                             @endif
@@ -2478,6 +2346,107 @@
                     </button>
                 </div>
             </div>
+        </div>
+    </section>
+    @endif
+
+    <!-- TAB: MANUAL JOB NUMBERS (IT Admin, HR Admin & Management) -->
+    @if($canManageManualJobs)
+    <section x-show="activeTab === 'jobs'" x-cloak class="space-y-6">
+        <div class="bg-white border border-[#D9DCE5] rounded-2xl p-5 sm:p-6 shadow-sm space-y-5">
+            <div class="flex flex-col sm:flex-row sm:items-center justify-between gap-3">
+                <div>
+                    <h2 class="text-lg sm:text-xl font-bold text-[#1A1E2C] lw-title flex items-center gap-2">
+                        <i class="fas fa-briefcase text-[#B86A00]"></i>
+                        <span>Manual Job Numbers</span>
+                        <span class="bg-orange-100 text-orange-800 text-[10px] font-bold px-2 py-0.5 rounded-md border border-orange-200 uppercase">IT / HR / Management</span>
+                    </h2>
+                    <p class="text-xs text-[#5D6375] mt-0.5">
+                        Add manual job numbers not generated from CRM deals. Saved jobs appear immediately in the Late &amp; Weekend Work job selector.
+                    </p>
+                </div>
+                <span class="text-xs font-bold px-3 py-1.5 rounded-lg bg-[#F4F5F8] border border-[#D9DCE5] text-[#1A1E2C] self-start sm:self-auto">
+                    {{ count($customJobs) }} Manual {{ count($customJobs) === 1 ? 'Job' : 'Jobs' }}
+                </span>
+            </div>
+
+            <!-- Add Manual Job Form -->
+            <form action="{{ route('late-work.custom-jobs.store') }}" method="POST"
+                  class="bg-[#F4F5F8] border border-[#D9DCE5] rounded-xl p-4 grid grid-cols-1 sm:grid-cols-12 gap-3 items-end">
+                @csrf
+                <div class="sm:col-span-4 space-y-1">
+                    <label for="manual_job_no" class="text-[11px] font-bold text-[#5D6375] uppercase tracking-wider block">
+                        Job Number <span class="text-rose-600">*</span>
+                    </label>
+                    <input type="text" name="job_no" id="manual_job_no" required maxlength="100"
+                           value="{{ old('job_no') }}"
+                           placeholder="e.g. LI-2650 or LOOPS/2026/0501"
+                           class="w-full bg-white border border-[#D9DCE5] rounded-lg px-3 py-2 text-xs font-mono font-semibold text-[#1A1E2C] focus:outline-none focus:ring-2 focus:ring-[#B86A00]">
+                </div>
+
+                <div class="sm:col-span-6 space-y-1">
+                    <label for="manual_job_label" class="text-[11px] font-bold text-[#5D6375] uppercase tracking-wider block">
+                        Project / Client Description
+                    </label>
+                    <input type="text" name="job_label" id="manual_job_label" maxlength="255"
+                           value="{{ old('job_label') }}"
+                           placeholder="e.g. Internal Infrastructure Upgrade (Loops IT)"
+                           class="w-full bg-white border border-[#D9DCE5] rounded-lg px-3 py-2 text-xs text-[#1A1E2C] focus:outline-none focus:ring-2 focus:ring-[#B86A00]">
+                </div>
+
+                <div class="sm:col-span-2">
+                    <button type="submit"
+                            class="w-full bg-[#B86A00] hover:bg-[#995800] text-white text-xs font-bold px-4 py-2 rounded-lg transition shadow-xs flex items-center justify-center gap-1.5 cursor-pointer">
+                        <i class="fas fa-plus"></i>
+                        <span>Add Job</span>
+                    </button>
+                </div>
+            </form>
+
+            <!-- Saved Manual Jobs List -->
+            @if(empty($customJobs))
+                <div class="border border-dashed border-[#D9DCE5] rounded-xl p-8 text-center text-[#5D6375] space-y-1">
+                    <i class="fas fa-folder-open text-2xl text-[#D9DCE5] mb-1"></i>
+                    <p class="text-sm font-semibold text-[#1A1E2C]">No manual job numbers added yet</p>
+                    <p class="text-xs">Use the form above to add a manual job number for late &amp; weekend work requests.</p>
+                </div>
+            @else
+                <div class="border border-[#D9DCE5] rounded-xl overflow-hidden">
+                    <table class="min-w-full divide-y divide-[#D9DCE5] text-xs">
+                        <thead class="bg-[#F4F5F8]">
+                            <tr>
+                                <th class="px-4 py-2.5 text-left font-bold text-[#5D6375] uppercase tracking-wider">Job Number</th>
+                                <th class="px-4 py-2.5 text-left font-bold text-[#5D6375] uppercase tracking-wider">Project / Client Description</th>
+                                <th class="px-4 py-2.5 text-right font-bold text-[#5D6375] uppercase tracking-wider">Action</th>
+                            </tr>
+                        </thead>
+                        <tbody class="bg-white divide-y divide-[#ECEEF3]">
+                            @foreach($customJobs as $cJob)
+                                <tr class="hover:bg-[#F8F9FA] transition-colors">
+                                    <td class="px-4 py-2.5 whitespace-nowrap">
+                                        <span class="lw-mono bg-[#ECEEF3] px-2 py-0.5 rounded font-semibold text-[#1A1E2C]">{{ $cJob['no'] ?? '' }}</span>
+                                    </td>
+                                    <td class="px-4 py-2.5 text-[#1A1E2C]">
+                                        {{ !empty($cJob['label']) ? $cJob['label'] : '—' }}
+                                    </td>
+                                    <td class="px-4 py-2.5 text-right whitespace-nowrap">
+                                        <form action="{{ route('late-work.custom-jobs.destroy') }}" method="POST" class="inline"
+                                              onsubmit="return confirm('Remove manual job {{ addslashes($cJob['no'] ?? '') }}?')">
+                                            @csrf
+                                            @method('DELETE')
+                                            <input type="hidden" name="job_no" value="{{ $cJob['no'] ?? '' }}">
+                                            <button type="submit"
+                                                    class="inline-flex items-center gap-1 px-2.5 py-1 rounded-md text-[11px] font-bold text-rose-700 bg-rose-50 hover:bg-rose-100 border border-rose-200 transition cursor-pointer">
+                                                <i class="fas fa-trash-alt text-[10px]"></i> Remove
+                                            </button>
+                                        </form>
+                                    </td>
+                                </tr>
+                            @endforeach
+                        </tbody>
+                    </table>
+                </div>
+            @endif
         </div>
     </section>
     @endif
@@ -4130,7 +4099,7 @@ function lateWorkApp() {
         },
 
         get isFormValid() {
-            if (!this.selectedDeptId || !this.date || !this.jobNumber || !this.finishTime) {
+            if (!this.selectedDeptId || !this.date || !this.jobNumber || !this.reason || !this.reason.trim() || !this.finishTime) {
                 return false;
             }
             if (this.type === 'weekend' && !this.startTime) {
