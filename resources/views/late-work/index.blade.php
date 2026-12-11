@@ -1067,6 +1067,16 @@
                                 <span class="lw-chip {{ $req->status }}">
                                     {{ ucfirst($req->status) }}
                                 </span>
+                                @if(auth()->user()->isITAdmin() && $req->isWeekendOrHolidayWork() && !empty($req->lieu) && $req->status === 'approved')
+                                    <form action="{{ route('late-work.send-lieu-webhook', $req) }}" method="POST" class="inline">
+                                        @csrf
+                                        <button type="submit"
+                                                class="px-2.5 py-1 bg-purple-50 text-purple-700 border border-purple-200 hover:bg-purple-100 text-xs font-bold rounded-lg transition-colors inline-flex items-center gap-1 shadow-xs cursor-pointer"
+                                                title="Send Lieu Leave Webhook ({{ $req->lieu_entitled_text }})">
+                                            <i class="fas fa-paper-plane text-[10px]"></i> Sync Lieu Webhook
+                                        </button>
+                                    </form>
+                                @endif
                                 @if(auth()->user()->canEditDeleteLateWork())
                                     <button type="button"
                                             @click="openEditModal({{ json_encode($req->toEditArray()) }})"
@@ -1453,6 +1463,16 @@
                                     <span class="text-[#5D6375] italic max-w-xs truncate">"{{ $r->hod_note }}"</span>
                                 @endif
                                 <span class="lw-chip {{ $r->status }}">{{ ucfirst($r->status) }}</span>
+                                @if(auth()->user()->isITAdmin() && $r->isWeekendOrHolidayWork() && !empty($r->lieu) && $r->status === 'approved')
+                                    <form action="{{ route('late-work.send-lieu-webhook', $r) }}" method="POST" class="inline">
+                                        @csrf
+                                        <button type="submit"
+                                                class="px-2.5 py-1 bg-purple-50 text-purple-700 border border-purple-200 hover:bg-purple-100 text-xs font-bold rounded-lg transition-colors inline-flex items-center gap-1 shadow-xs cursor-pointer"
+                                                title="Send Lieu Leave Webhook ({{ $r->lieu_entitled_text }})">
+                                            <i class="fas fa-paper-plane text-[10px]"></i> Sync Lieu Webhook
+                                        </button>
+                                    </form>
+                                @endif
                                 @if(auth()->user()->canEditDeleteLateWork())
                                     <button type="button"
                                             @click="openEditModal({{ json_encode($r->toEditArray()) }})"
@@ -1608,6 +1628,16 @@
                                 <span class="lw-chip {{ $r->status }}">
                                     {{ ucfirst($r->status) }}
                                 </span>
+                                @if(auth()->user()->isITAdmin() && $r->isWeekendOrHolidayWork() && !empty($r->lieu) && $r->status === 'approved')
+                                    <form action="{{ route('late-work.send-lieu-webhook', $r) }}" method="POST" class="inline">
+                                        @csrf
+                                        <button type="submit"
+                                                class="px-2.5 py-1 bg-purple-50 text-purple-700 border border-purple-200 hover:bg-purple-100 text-xs font-bold rounded-lg transition-colors inline-flex items-center gap-1 shadow-xs cursor-pointer"
+                                                title="Send Lieu Leave Webhook ({{ $r->lieu_entitled_text }})">
+                                            <i class="fas fa-paper-plane text-[10px]"></i> Sync Lieu Webhook
+                                        </button>
+                                    </form>
+                                @endif
                                 @if(auth()->user()->canEditDeleteLateWork())
                                     <button type="button"
                                             @click="openEditModal({{ json_encode($r->toEditArray()) }})"
@@ -1893,6 +1923,16 @@
                                 <span class="lw-chip {{ $r->status }}">
                                     {{ ucfirst($r->status) }}
                                 </span>
+                                @if(auth()->user()->isITAdmin() && $r->isWeekendOrHolidayWork() && !empty($r->lieu) && $r->status === 'approved')
+                                    <form action="{{ route('late-work.send-lieu-webhook', $r) }}" method="POST" class="inline">
+                                        @csrf
+                                        <button type="submit"
+                                                class="px-2.5 py-1 bg-purple-50 text-purple-700 border border-purple-200 hover:bg-purple-100 text-xs font-bold rounded-lg transition-colors inline-flex items-center gap-1 shadow-xs cursor-pointer"
+                                                title="Send Lieu Leave Webhook ({{ $r->lieu_entitled_text }})">
+                                            <i class="fas fa-paper-plane text-[10px]"></i> Sync Lieu Webhook
+                                        </button>
+                                    </form>
+                                @endif
                                 @if(auth()->user()->canEditDeleteLateWork())
                                     <button type="button"
                                             @click="openEditModal({{ json_encode($r->toEditArray()) }})"

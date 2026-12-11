@@ -1048,6 +1048,8 @@ class SettingController extends Controller
         $request->validate([
             'workflow_webhook_url' => 'nullable|url|max:500',
             'workflow_webhook_secret' => 'nullable|string|max:255',
+            'lieu_leave_webhook_url' => 'nullable|url|max:500',
+            'lieu_leave_webhook_secret' => 'nullable|string|max:255',
             'atthub_base_url' => [
                 'nullable',
                 'url',
@@ -1063,6 +1065,8 @@ class SettingController extends Controller
 
         Setting::set('workflow_webhook_url', $request->input('workflow_webhook_url'), 'integrations');
         Setting::set('workflow_webhook_secret', $request->input('workflow_webhook_secret'), 'integrations');
+        Setting::set('lieu_leave_webhook_url', $request->input('lieu_leave_webhook_url'), 'integrations');
+        Setting::set('lieu_leave_webhook_secret', $request->input('lieu_leave_webhook_secret'), 'integrations');
         Setting::set('atthub_base_url', $request->input('atthub_base_url'), 'integrations');
         Setting::set('atthub_api_token', $request->input('atthub_api_token'), 'integrations');
 
@@ -1097,6 +1101,32 @@ class SettingController extends Controller
         } else {
             return back()->with('error', $result['message'])->with('section', 'webhook');
         }
+    }
+
+    public function testLieuLeaveWebhook(Request $request, \App\Services\LieuLeaveWebhookService $webhookService)
+    {
+        if (!auth()->user()->hasAdminPrivileges() && !auth()->user()->hasRole('IT Admin')) {
+            abort(403, 'Unauthorized action.');
+        }
+
+        $url = $request->input('lieu_leave_webhook_url') ?: $webhookService->getWebhookUrl();
+
+        if (empty($url)) {
+            if ($request->wantsJson()) {
+                return response()->json(['success' => false, 'message' => 'No Lieu Leave webhook URL configured.'], 422);
+            }
+            return back()->with('error', 'No Lieu Leave webhook URL configured.')->with('section', 'webhook');
+        }
+
+        $result = $webhookService->sendTest($url);
+
+        if ($request->wantsJson()) {
+            return response()->json($result);
+        }
+
+        return $result['success']
+            ? back()->with('success', $result['message'])->with('section', 'webhook')
+            : back()->with('error', $result['message'])->with('section', 'webhook');
     }
 
     /**

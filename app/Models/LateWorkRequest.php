@@ -271,6 +271,74 @@ class LateWorkRequest extends Model
     }
 
     /**
+     * Determine whether this request is for weekend or public holiday work.
+     */
+    public function isWeekendOrHolidayWork(): bool
+    {
+        return $this->type === 'weekend' || (bool) $this->is_holiday;
+    }
+
+    /**
+     * Calculate worked duration in hours from start and finish HH:MM strings.
+     */
+    public static function calculateDurationHours(?string $startTime, ?string $finishTime): ?float
+    {
+        if (empty($startTime) || empty($finishTime)) {
+            return null;
+        }
+
+        $startParts = explode(':', $startTime);
+        $finishParts = explode(':', $finishTime);
+        $startMins = ((int) ($startParts[0] ?? 0)) * 60 + ((int) ($startParts[1] ?? 0));
+        $finishMins = ((int) ($finishParts[0] ?? 0)) * 60 + ((int) ($finishParts[1] ?? 0));
+        $diffMins = $finishMins - $startMins;
+        if ($diffMins < 0) {
+            $diffMins += 24 * 60;
+        }
+
+        return round($diffMins / 60, 2);
+    }
+
+    /**
+     * Determine lieu leave code from worked duration hours.
+     */
+    public static function calculateLieuFromDuration(?float $hours): ?string
+    {
+        if ($hours === null || $hours < 4.0) {
+            return null;
+        }
+        if ($hours < 8.0) {
+            return 'half';
+        }
+        if ($hours < 12.0) {
+            return 'full';
+        }
+
+        return 'one_and_half';
+    }
+
+    /**
+     * Worked duration in hours for this request when start and finish times exist.
+     */
+    public function getCalculatedDurationHoursAttribute(): ?float
+    {
+        return self::calculateDurationHours($this->start_time, $this->finish_time);
+    }
+
+    /**
+     * Get the policy entitlement string shown when calculating lieu leave.
+     */
+    public function getLieuEntitledTextAttribute(): ?string
+    {
+        return match ($this->lieu) {
+            'half' => 'Entitled: Half Day Leave (0.5 day)',
+            'full' => 'Entitled: Full Day Leave (1.0 day)',
+            'one_and_half' => 'Entitled: 1 Day & Half Day Leave (1.5 days)',
+            default => null,
+        };
+    }
+
+    /**
      * Get a human-readable label for lieu leave entitlement.
      */
     public function getLieuLabelAttribute(): ?string

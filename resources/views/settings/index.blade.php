@@ -2041,6 +2041,11 @@
                         $dbUrl = \App\Models\Setting::get('workflow_webhook_url');
                         $activeUrl = $webhookService->getWebhookUrl();
                         $hasSecret = !empty($webhookService->getWebhookSecret());
+
+                        $lieuWebhookService = app(\App\Services\LieuLeaveWebhookService::class);
+                        $lieuEnvUrl = env('LIEU_LEAVE_WEBHOOK_URL');
+                        $lieuDbUrl = \App\Models\Setting::get('lieu_leave_webhook_url');
+                        $activeLieuUrl = $lieuWebhookService->getWebhookUrl();
                     @endphp
                     <section id="section-webhook" class="settings-section space-y-6 hidden">
                         <!-- Overview Header -->
@@ -2104,6 +2109,47 @@
                                     <p class="mt-1 text-xs text-gray-500">
                                         When set, each webhook request includes an <code>X-Webhook-Signature</code> header generated via <code>hash_hmac('sha256', body, secret)</code>.
                                     </p>
+                                </div>
+
+                                <div class="pt-4 border-t border-gray-100 space-y-4">
+                                    <div>
+                                        <h5 class="text-sm font-bold text-gray-800 flex items-center gap-1.5">
+                                            <i class="fas fa-calendar-check text-amber-600"></i>
+                                            <span>Lieu Leave Webhook Integration (Weekend &amp; Public Holiday)</span>
+                                        </h5>
+                                        <p class="text-xs text-gray-500 mt-0.5">
+                                            Automatically dispatches the calculated lieu leave entitlement (e.g. <code>Entitled: Full Day Leave (1.0 day)</code>, <code>Half Day Leave (0.5 day)</code>, <code>1.5 days</code>) whenever a weekend or public holiday work request is approved.
+                                        </p>
+                                    </div>
+
+                                    <div>
+                                        <label class="block text-xs font-bold text-gray-700 uppercase tracking-wider mb-1">
+                                            Lieu Leave Webhook URL
+                                        </label>
+                                        <input type="url" name="lieu_leave_webhook_url"
+                                            value="{{ old('lieu_leave_webhook_url', $lieuEnvUrl ?: $lieuDbUrl) }}"
+                                            placeholder="https://your-hr-system.com/api/lieu-leave-webhook"
+                                            class="w-full px-3.5 py-2.5 border border-gray-300 rounded-lg text-sm focus:ring-brand-purple focus:border-brand-purple">
+                                        <div class="mt-1.5 flex items-center text-xs text-gray-500 space-x-2">
+                                            @if($lieuEnvUrl)
+                                                <span class="inline-flex items-center text-emerald-600 font-medium">
+                                                    <i class="fas fa-check-circle mr-1"></i> Configured in .env file (<code>LIEU_LEAVE_WEBHOOK_URL</code>)
+                                                </span>
+                                            @else
+                                                <span>Tip: You can also define <code>LIEU_LEAVE_WEBHOOK_URL=https://...</code> in your <code>crm/.env</code> file.</span>
+                                            @endif
+                                        </div>
+                                    </div>
+
+                                    <div>
+                                        <label class="block text-xs font-bold text-gray-700 uppercase tracking-wider mb-1">
+                                            Lieu Leave Webhook Secret Token (Optional HMAC-SHA256)
+                                        </label>
+                                        <input type="text" name="lieu_leave_webhook_secret"
+                                            value="{{ old('lieu_leave_webhook_secret', env('LIEU_LEAVE_WEBHOOK_SECRET') ?: \App\Models\Setting::get('lieu_leave_webhook_secret')) }}"
+                                            placeholder="Optional secret token for verifying lieu leave webhook signatures"
+                                            class="w-full px-3.5 py-2.5 border border-gray-300 rounded-lg text-sm focus:ring-brand-purple focus:border-brand-purple">
+                                    </div>
                                 </div>
 
                                 <div class="pt-4 border-t border-gray-100 space-y-4">
@@ -2176,6 +2222,41 @@
 <pre>{
   <span class="text-purple-400">"job_number"</span>: <span class="text-yellow-300">"LOOPS/2026/0001"</span>,
   <span class="text-purple-400">"brand_name"</span>: <span class="text-emerald-300">"Brand Name"</span>
+}</pre>
+                                </div>
+                            </div>
+                        </div>
+
+                        <!-- Test Lieu Leave Webhook Card -->
+                        <div class="bg-white rounded-xl shadow-md overflow-hidden p-6 space-y-4">
+                            <div class="flex items-center justify-between border-b border-gray-100 pb-3">
+                                <div>
+                                    <h4 class="text-base font-bold text-gray-800">Test Lieu Leave Webhook Delivery</h4>
+                                    <p class="text-xs text-gray-500">Send an immediate test payload with calculated lieu leave entitlement (Weekend / Public Holiday).</p>
+                                </div>
+                                <form action="{{ route('settings.webhook.lieu-leave.test') }}" method="POST">
+                                    @csrf
+                                    <button type="submit" {{ empty($activeLieuUrl) ? 'disabled' : '' }}
+                                        class="px-4 py-2 bg-amber-600 text-white text-xs font-bold rounded-lg hover:bg-amber-700 transition-all disabled:opacity-50 disabled:cursor-not-allowed shadow-sm inline-flex items-center">
+                                        <i class="fas fa-paper-plane mr-2"></i> Send Test Lieu Leave Ping
+                                    </button>
+                                </form>
+                            </div>
+
+                            <div class="bg-slate-50 border border-slate-200 rounded-lg p-3 text-xs text-slate-700 flex items-center justify-between">
+                                <span><i class="fas fa-terminal mr-2 text-slate-500"></i><strong>Terminal command:</strong> <code>php artisan webhook:lieu-leave-test</code></span>
+                                <span class="text-[11px] text-slate-400">Supports <code>--request=LW-2026-0001</code></span>
+                            </div>
+
+                            <div>
+                                <h5 class="text-xs font-bold uppercase tracking-wider text-gray-500 mb-2">Lieu Leave Webhook JSON Payload Structure</h5>
+                                <div class="bg-slate-900 text-slate-200 p-4 rounded-xl text-xs font-mono overflow-x-auto">
+<pre>{
+  <span class="text-purple-400">"event"</span>: <span class="text-yellow-300">"lieu_leave.entitled"</span>,
+  <span class="text-purple-400">"reference_number"</span>: <span class="text-yellow-300">"LW-2026-0001"</span>,
+  <span class="text-purple-400">"employee"</span>: { <span class="text-purple-400">"employee_number"</span>: <span class="text-yellow-300">"EMP-001"</span>, <span class="text-purple-400">"name"</span>: <span class="text-emerald-300">"Jane Doe"</span>, <span class="text-purple-400">"email"</span>: <span class="text-emerald-300">"jane@loopsintegrated.com"</span>, <span class="text-purple-400">"department"</span>: <span class="text-emerald-300">"Tech"</span> },
+  <span class="text-purple-400">"work"</span>: { <span class="text-purple-400">"work_category"</span>: <span class="text-yellow-300">"weekend"</span>, <span class="text-purple-400">"is_public_holiday"</span>: false, <span class="text-purple-400">"date"</span>: <span class="text-yellow-300">"2026-12-12"</span>, <span class="text-purple-400">"start_time"</span>: <span class="text-yellow-300">"09:00"</span>, <span class="text-purple-400">"finish_time"</span>: <span class="text-yellow-300">"18:00"</span>, <span class="text-purple-400">"duration_hours"</span>: 9 },
+  <span class="text-purple-400">"lieu_leave"</span>: { <span class="text-purple-400">"code"</span>: <span class="text-yellow-300">"full"</span>, <span class="text-purple-400">"days"</span>: 1, <span class="text-purple-400">"label"</span>: <span class="text-emerald-300">"Full day (1.0)"</span>, <span class="text-purple-400">"entitled"</span>: <span class="text-emerald-300">"Entitled: Full Day Leave (1.0 day)"</span> }
 }</pre>
                                 </div>
                             </div>

@@ -3,24 +3,19 @@
 namespace App\Services;
 
 use App\Models\Deal;
-use App\Models\Setting;
-use Illuminate\Support\Facades\Http;
+use App\Services\Concerns\DispatchesSignedWebhook;
 use Illuminate\Support\Facades\Log;
 
 class WorkflowWebhookService
 {
+    use DispatchesSignedWebhook;
+
     /**
      * Get the configured webhook URL.
      */
     public function getWebhookUrl(): ?string
     {
-        $url = config('services.workflow.webhook_url') ?: env('WORKFLOW_WEBHOOK_URL');
-
-        if (empty($url) && class_exists(Setting::class)) {
-            $url = Setting::get('workflow_webhook_url');
-        }
-
-        return !empty($url) ? trim((string)$url) : null;
+        return $this->resolveConfiguredValue('services.workflow.webhook_url', 'WORKFLOW_WEBHOOK_URL', 'workflow_webhook_url');
     }
 
     /**
@@ -28,13 +23,7 @@ class WorkflowWebhookService
      */
     public function getWebhookSecret(): ?string
     {
-        $secret = config('services.workflow.webhook_secret') ?: env('WORKFLOW_WEBHOOK_SECRET');
-
-        if (empty($secret) && class_exists(Setting::class)) {
-            $secret = Setting::get('workflow_webhook_secret');
-        }
-
-        return !empty($secret) ? trim((string)$secret) : null;
+        return $this->resolveConfiguredValue('services.workflow.webhook_secret', 'WORKFLOW_WEBHOOK_SECRET', 'workflow_webhook_secret');
     }
 
     /**
@@ -151,66 +140,17 @@ class WorkflowWebhookService
      */
     protected function sendPayload(string $url, array $payload, string $event): array
     {
-        $secret = $this->getWebhookSecret();
-        $jsonBody = json_encode($payload, JSON_UNESCAPED_SLASHES | JSON_UNESCAPED_UNICODE);
-
-        $headers = [
-            'Content-Type' => 'application/json',
-            'Accept' => 'application/json',
-            'User-Agent' => 'LoopsCRM-WorkflowWebhook/1.0',
-            'X-Webhook-Event' => $event,
-        ];
-
-        if (!empty($secret)) {
-            $headers['X-Webhook-Signature'] = hash_hmac('sha256', $jsonBody, $secret);
-            $headers['X-Webhook-Token'] = $secret;
-        }
-
-        try {
-            $response = Http::withHeaders($headers)
-                ->timeout(5)
-                ->post($url, $payload);
-
-            $success = $response->successful();
-            $status = $response->status();
-            $body = substr($response->body(), 0, 500);
-
-            if ($success) {
-                Log::channel('single')->info("Workflow webhook delivered successfully to {$url} [Status: {$status}]", [
-                    'event' => $event,
-                    'job_number' => $payload['job_number'] ?? null,
-                    'brand_name' => $payload['brand_name'] ?? null,
-                ]);
-            } else {
-                Log::channel('single')->warning("Workflow webhook failed to {$url} [Status: {$status}]", [
-                    'event' => $event,
-                    'job_number' => $payload['job_number'] ?? null,
-                    'brand_name' => $payload['brand_name'] ?? null,
-                    'response' => $body,
-                ]);
-            }
-
-            return [
-                'success' => $success,
-                'status' => $status,
-                'message' => $success ? "Delivered successfully (HTTP {$status})." : "Webhook server returned HTTP {$status}.",
-                'response' => $body,
-                'payload' => $payload,
-            ];
-        } catch (\Throwable $e) {
-            Log::channel('single')->error("Workflow webhook exception to {$url}: " . $e->getMessage(), [
-                'event' => $event,
+        return $this->postSignedWebhook(
+            $url,
+            $payload,
+            $event,
+            $this->getWebhookSecret(),
+            'LoopsCRM-WorkflowWebhook/1.0',
+            'Workflow webhook',
+            [
                 'job_number' => $payload['job_number'] ?? null,
                 'brand_name' => $payload['brand_name'] ?? null,
-            ]);
-
-            return [
-                'success' => false,
-                'status' => null,
-                'message' => "Connection error: " . $e->getMessage(),
-                'response' => null,
-                'payload' => $payload,
-            ];
-        }
+            ]
+        );
     }
 }

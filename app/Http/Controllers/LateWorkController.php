@@ -17,6 +17,7 @@ use App\Models\User;
 use App\Notifications\PettyCashNotification;
 use App\Services\AttHubService;
 use App\Services\LateWorkMailService;
+use App\Services\LieuLeaveWebhookService;
 use App\Traits\LogsActivity;
 use Carbon\Carbon;
 use Illuminate\Http\Request;
@@ -429,27 +430,11 @@ class LateWorkController extends Controller
         // 4 - 7.9 hrs: half day (0.5)
         // 8 - 11.9 hrs: full day (1.0)
         // >= 12 hrs: 1 day & half day (1.5 days)
-        $lieu = null;
-        if ($type === 'weekend') {
-            $startParts = explode(':', $validated['start_time']);
-            $startMins = ((int) ($startParts[0] ?? 0)) * 60 + ((int) ($startParts[1] ?? 0));
-            $finishMins = $finishHour * 60 + $finishMin;
-            $diffMins = $finishMins - $startMins;
-            if ($diffMins < 0) {
-                $diffMins += 24 * 60;
-            }
-            $diffHours = round($diffMins / 60, 2);
-
-            if ($diffHours < 4.0) {
-                $lieu = null;
-            } elseif ($diffHours < 8.0) {
-                $lieu = 'half';
-            } elseif ($diffHours < 12.0) {
-                $lieu = 'full';
-            } else {
-                $lieu = 'one_and_half';
-            }
-        }
+        $lieu = ($type === 'weekend' || $isHoliday)
+            ? LateWorkRequest::calculateLieuFromDuration(
+                LateWorkRequest::calculateDurationHours($validated['start_time'] ?? null, $validated['finish_time'])
+            )
+            : null;
 
         // Next day report calculation for weekdays
         $nextDayReport = ($type === 'late')
@@ -769,6 +754,11 @@ class LateWorkController extends Controller
         // Trigger emails (User decision email + HR Admin notification)
         LateWorkMailService::sendDecisionEmails($lateWorkRequest);
 
+        // Dispatch Lieu Leave webhook when approved for weekend or public holiday work with entitlement
+        if ($lateWorkRequest->isWeekendOrHolidayWork() && !empty($lateWorkRequest->lieu)) {
+            app(LieuLeaveWebhookService::class)->send($lateWorkRequest->fresh(), 'lieu_leave.entitled');
+        }
+
         if ($request->wantsJson()) {
             return response()->json([
                 'success' => true,
@@ -923,29 +913,12 @@ class LateWorkController extends Controller
             }
         }
 
-        if ($lateWorkRequest->type === 'weekend') {
+        if ($lateWorkRequest->isWeekendOrHolidayWork()) {
             $startTime = $validated['start_time'] ?? $lateWorkRequest->start_time;
             $finishTime = $fTime ?? $lateWorkRequest->finish_time;
-            if ($startTime && $finishTime) {
-                $startParts = explode(':', $startTime);
-                $finishParts = explode(':', $finishTime);
-                $startMins = ((int)($startParts[0] ?? 0)) * 60 + ((int)($startParts[1] ?? 0));
-                $finishMins = ((int)($finishParts[0] ?? 0)) * 60 + ((int)($finishParts[1] ?? 0));
-                $diffMins = $finishMins - $startMins;
-                if ($diffMins < 0) {
-                    $diffMins += 24 * 60;
-                }
-                $diffHours = round($diffMins / 60, 2);
-
-                if ($diffHours < 4.0) {
-                    $updateData['lieu'] = null;
-                } elseif ($diffHours < 8.0) {
-                    $updateData['lieu'] = 'half';
-                } elseif ($diffHours < 12.0) {
-                    $updateData['lieu'] = 'full';
-                } else {
-                    $updateData['lieu'] = 'one_and_half';
-                }
+            $diffHours = LateWorkRequest::calculateDurationHours($startTime, $finishTime);
+            if ($diffHours !== null) {
+                $updateData['lieu'] = LateWorkRequest::calculateLieuFromDuration($diffHours);
             } elseif (!empty($validated['lieu'])) {
                 $updateData['lieu'] = $validated['lieu'];
             }
@@ -1091,27 +1064,13 @@ class LateWorkController extends Controller
 
         // Lieu leave
         $lieu = null;
-        if ($type === 'weekend') {
+        if ($type === 'weekend' || $isHoliday) {
             if (!empty($validated['lieu'])) {
                 $lieu = $validated['lieu'];
-            } elseif (!empty($validated['start_time'])) {
-                $startParts = explode(':', $validated['start_time']);
-                $startMins = ((int) ($startParts[0] ?? 0)) * 60 + ((int) ($startParts[1] ?? 0));
-                $finishMins = $finishHour * 60 + $finishMin;
-                $diffMins = $finishMins - $startMins;
-                if ($diffMins < 0) {
-                    $diffMins += 24 * 60;
-                }
-                $diffHours = round($diffMins / 60, 2);
-                if ($diffHours < 4.0) {
-                    $lieu = null;
-                } elseif ($diffHours < 8.0) {
-                    $lieu = 'half';
-                } elseif ($diffHours < 12.0) {
-                    $lieu = 'full';
-                } else {
-                    $lieu = 'one_and_half';
-                }
+            } else {
+                $lieu = LateWorkRequest::calculateLieuFromDuration(
+                    LateWorkRequest::calculateDurationHours($validated['start_time'] ?? null, $validated['finish_time'])
+                );
             }
         }
 
@@ -1122,6 +1081,11 @@ class LateWorkController extends Controller
                 ? $validated['next_day']
                 : LateWorkRequest::calculateNextDayReport($validated['finish_time'])['key'];
         }
+
+        $previousStatus = $lateWorkRequest->status;
+        $previousLieu = $lateWorkRequest->lieu;
+        $previousType = $lateWorkRequest->type;
+        $previousIsHoliday = (bool) $lateWorkRequest->is_holiday;
 
         $newStatus = $validated['status'];
         $decidedBy = $lateWorkRequest->decided_by;
@@ -1249,6 +1213,14 @@ class LateWorkController extends Controller
         }
 
         $this->logAction("Updated Late & Weekend Work request: {$lateWorkRequest->reference_number}", $lateWorkRequest);
+
+        $freshRequest = $lateWorkRequest->fresh();
+        if ($freshRequest && $newStatus === 'approved' && $freshRequest->isWeekendOrHolidayWork() && !empty($freshRequest->lieu)) {
+            $event = $previousStatus !== 'approved' ? 'lieu_leave.entitled' : 'lieu_leave.updated';
+            if ($previousStatus !== 'approved' || $lieu !== $previousLieu || $type !== $previousType || $isHoliday !== $previousIsHoliday) {
+                app(LieuLeaveWebhookService::class)->send($freshRequest, $event);
+            }
+        }
 
         if ($request->wantsJson()) {
             return response()->json([
@@ -1910,5 +1882,36 @@ class LateWorkController extends Controller
 
         return redirect()->route('late-work.index', ['tab' => 'jobs'])
             ->with('success', "Manual job '{$jobNo}' removed.");
+    }
+
+    /**
+     * Manually dispatch the Lieu Leave webhook for an approved weekend/public holiday request (IT Admin only).
+     */
+    public function sendLieuWebhook(Request $request, LateWorkRequest $lateWorkRequest, LieuLeaveWebhookService $webhookService)
+    {
+        $user = auth()->user();
+        if (!$user || !$user->isITAdmin()) {
+            abort(403, 'Unauthorized. Only IT Admin can trigger the Lieu Leave webhook.');
+        }
+
+        if (!$webhookService->isEligible($lateWorkRequest)) {
+            $msg = 'Lieu Leave webhook applies only to approved weekend or public holiday requests with calculated lieu leave.';
+            if ($request->wantsJson()) {
+                return response()->json(['success' => false, 'message' => $msg], 422);
+            }
+            return back()->with('error', $msg);
+        }
+
+        $result = $webhookService->send($lateWorkRequest, 'lieu_leave.entitled');
+
+        $this->logAction("Triggered Lieu Leave webhook for {$lateWorkRequest->reference_number}: " . ($result['message'] ?? 'Unknown'), $lateWorkRequest);
+
+        if ($request->wantsJson()) {
+            return response()->json($result, $result['success'] ? 200 : 422);
+        }
+
+        return $result['success']
+            ? back()->with('success', "Lieu Leave webhook sent for {$lateWorkRequest->reference_number} ({$lateWorkRequest->lieu_entitled_text}).")
+            : back()->with('error', "Lieu Leave webhook failed: {$result['message']}");
     }
 }

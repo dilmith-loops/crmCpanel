@@ -223,6 +223,7 @@ Route::middleware(['auth'])->group(function () {
     Route::post('/late-work/{lateWorkRequest}/withdraw', [LateWorkController::class, 'withdraw'])->name('late-work.withdraw');
     Route::post('/late-work/{lateWorkRequest}/reappeal', [LateWorkController::class, 'reappeal'])->name('late-work.reappeal');
     Route::post('/late-work/{lateWorkRequest}/refetch-attendance', [LateWorkController::class, 'refetchAttendance'])->name('late-work.refetch-attendance');
+    Route::post('/late-work/{lateWorkRequest}/send-lieu-webhook', [LateWorkController::class, 'sendLieuWebhook'])->name('late-work.send-lieu-webhook');
     Route::put('/late-work/{lateWorkRequest}', [LateWorkController::class, 'update'])->name('late-work.update');
     Route::delete('/late-work/{lateWorkRequest}', [LateWorkController::class, 'destroy'])->name('late-work.destroy');
 
@@ -326,6 +327,7 @@ Route::middleware(['auth'])->group(function () {
             // Workflow Webhook Settings
             Route::post('settings/webhook', [SettingController::class, 'updateWebhook'])->name('settings.webhook.update');
             Route::post('settings/webhook/test', [SettingController::class, 'testWorkflowWebhook'])->name('settings.webhook.test');
+            Route::post('settings/webhook/lieu-leave/test', [SettingController::class, 'testLieuLeaveWebhook'])->name('settings.webhook.lieu-leave.test');
 
             // Financial Performance Permissions Setting
             Route::post('settings/financial-performance-permissions', [SettingController::class, 'updateFinancialPerformancePermissions'])->name('settings.updateFinancialPerformancePermissions');
