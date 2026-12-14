@@ -241,7 +241,7 @@ class LateWorkReportTimeTest extends TestCase
     public function test_recovery_webhook_sends_approver_and_time_to_report(): void
     {
         $this->fakeHr(200, 200);
-        $req = $this->lateRequest(['finish_time' => '23:00', 'decided_by' => $this->hod->id, 'decided_at' => now()]);
+        $req = $this->lateRequest(['finish_time' => '23:00', 'decided_by' => $this->hod->id, 'decided_at' => now(), 'job_number' => 'LOOPS/2026/0001', 'reason' => 'Launch – phase 2']);
         $this->lateRequest(['job_number' => 'JOB-2']); // same night: one recovery only
         $this->punch('CHECK IN', '2026-12-08 09:00:00');
         Http::assertNothingSent();
@@ -249,6 +249,7 @@ class LateWorkReportTimeTest extends TestCase
         $this->punch('CHECK OUT', '2026-12-08 22:20:00');
         Http::assertSentCount(1);
         Http::assertSent(fn ($r) => $r->hasHeader('X-Webhook-Event', 'late_work.recovery')
+            && $r->header('Content-Type') === ['application/json']
             && $r->header('X-Webhook-Signature')[0] === hash_hmac('sha256', $r->body(), 's3cret')
             && $r['reference_number'] === $req->reference_number
             && $r['employee']['employee_number'] === '132'

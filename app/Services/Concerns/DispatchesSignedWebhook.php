@@ -40,7 +40,6 @@ trait DispatchesSignedWebhook
         $jsonBody = json_encode($payload, JSON_UNESCAPED_SLASHES | JSON_UNESCAPED_UNICODE);
 
         $headers = [
-            'Content-Type' => 'application/json',
             'Accept' => 'application/json',
             'User-Agent' => $userAgent,
             'X-Webhook-Event' => $event,
@@ -54,7 +53,9 @@ trait DispatchesSignedWebhook
         try {
             $response = Http::withHeaders($headers)
                 ->timeout(5)
-                ->post($url, $payload);
+                // Send the exact bytes that were signed; re-encoding would break the signature
+                ->withBody((string) $jsonBody, 'application/json')
+                ->post($url);
 
             $success = $response->successful();
             $status = $response->status();
