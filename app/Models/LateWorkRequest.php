@@ -720,6 +720,61 @@ class LateWorkRequest extends Model
         return 'LW-' . $year . '-' . str_pad($sequence, 4, '0', STR_PAD_LEFT);
     }
 
+    /** Default hours per policy bracket: against the 9.00 a.m. start, a 4-hour half day and an 8-hour day. */
+    public const DEFAULT_RECOVERY_HOURS = ['10am' => 1, '11am' => 2, 'half' => 4, 'full' => 8];
+
+    /**
+     * Hours each policy bracket earns, as edited in Settings.
+     *
+     * @return array<string, int|float>
+     */
+    public static function recoveryHours(): array
+    {
+        $saved = json_decode((string) Setting::get('late_work_recovery_hours', ''), true);
+        $hours = array_merge(
+            self::DEFAULT_RECOVERY_HOURS,
+            array_intersect_key(is_array($saved) ? $saved : [], self::DEFAULT_RECOVERY_HOURS)
+        );
+
+        // Whole hours stay integers in the HR payload.
+        return ['normal' => 0] + array_map(fn ($h) => (float) $h == (int) $h ? (int) $h : (float) $h, $hours);
+    }
+
+    /**
+     * Settings toggle: express weekday late work as recovery hours instead of a reporting time.
+     */
+    public static function recoveryInHours(): bool
+    {
+        return filter_var(Setting::get('late_work_recovery_in_hours', false), FILTER_VALIDATE_BOOLEAN);
+    }
+
+    public static function recoveryHoursLabel(string $key): string
+    {
+        return self::recoveryLabels()[$key] ?? 'None';
+    }
+
+    /**
+     * @return array<string, string> e.g. "None", "30 minutes", "1 hr", "1.5 hrs"
+     */
+    public static function recoveryLabels(): array
+    {
+        return array_map(fn ($h) => match (true) {
+            $h == 0 => 'None',
+            $h < 1 => round($h * 60) . ' minutes',
+            default => $h . ($h == 1 ? ' hr' : ' hrs'),
+        }, self::recoveryHours());
+    }
+
+    /**
+     * What a policy bracket earns, in the format chosen in Settings ("2 hrs" or "11:00 AM").
+     *
+     * @param array{key: string, label: string, policy: string} $report
+     */
+    public static function recoveryText(array $report, ?bool $inHours = null): string
+    {
+        return ($inHours ?? self::recoveryInHours()) ? self::recoveryHoursLabel($report['key']) : $report['label'];
+    }
+
     /**
      * Weekday Late Work Policy: Time to report to work based on sign out time.
      *

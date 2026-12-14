@@ -285,7 +285,12 @@ class LateWorkController extends Controller
 
         $attHubConfigured = $attHub->isConfigured();
 
+        $recoveryInHours = LateWorkRequest::recoveryInHours();
+        $recoveryLabels = LateWorkRequest::recoveryLabels();
+
         return view('late-work.index', compact(
+            'recoveryInHours',
+            'recoveryLabels',
             'user',
             'tab',
             'departments',
@@ -1340,6 +1345,8 @@ class LateWorkController extends Controller
 
         return response()->streamDownload(function () use ($requests) {
             $handle = fopen('php://output', 'w');
+            $recoveryInHours = LateWorkRequest::recoveryInHours();
+            $recoveryLabels = LateWorkRequest::recoveryLabels();
 
             // Header row
             fputcsv($handle, [
@@ -1360,7 +1367,7 @@ class LateWorkController extends Controller
                 'Meal Allowance',
                 'PickMe Ride',
                 'Lieu Leave',
-                'Next-day Report',
+                $recoveryInHours ? 'Late Work Recovery' : 'Next-day Report',
                 'Status',
                 'Approved By',
                 'Approved Time',
@@ -1370,7 +1377,8 @@ class LateWorkController extends Controller
             ]);
 
             foreach ($requests as $r) {
-                $nd = $r->finish_time ? LateWorkRequest::calculateNextDayReport($r->finish_time)['label'] : '';
+                $bracket = $r->finish_time ? LateWorkRequest::calculateNextDayReport($r->finish_time) : null;
+                $nd = $bracket ? ($recoveryInHours ? $recoveryLabels[$bracket['key']] : $bracket['label']) : '';
                 $lieuDays = $r->status === 'approved' ? $r->counted_lieu_days : $r->lieu_days;
                 $lieuDisplay = match ($lieuDays) {
                     1.5 => '1.5 days',

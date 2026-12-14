@@ -756,7 +756,7 @@
             <!-- Weekday Only: Expected Next Day Clock-in Readout & Policy Table -->
             <div x-show="type === 'late'" class="space-y-3">
                 <div class="flex items-center justify-between">
-                    <span class="text-xs font-bold text-[#5D6375] uppercase tracking-wider block">Expected Clock-in Next Day</span>
+                    <span class="text-xs font-bold text-[#5D6375] uppercase tracking-wider block">{{ $recoveryInHours ? 'Expected Late Work Recovery' : 'Expected Clock-in Next Day' }}</span>
                     <button type="button" @click="instructionsModalOpen = true"
                             class="text-[11px] font-semibold text-[#B86A00] hover:underline flex items-center gap-1 cursor-pointer">
                         <i class="fas fa-book-open"></i>
@@ -776,10 +776,10 @@
                             <i class="fas" :class="nextDayReportKey === 'half' || nextDayReportKey === 'full' ? 'fa-umbrella-beach' : 'fa-clock'"></i>
                         </div>
                         <div>
-                            <div class="text-[11px] text-[#5D6375] font-bold uppercase tracking-wider">Time to report to work</div>
+                            <div class="text-[11px] text-[#5D6375] font-bold uppercase tracking-wider">{{ $recoveryInHours ? 'Recovery hours' : 'Time to report to work' }}</div>
                             <div class="text-[#1A1E2C] font-extrabold text-base flex items-center gap-2">
-                                <span x-text="nextDayReportText"></span>
-                                <span class="text-xs font-normal text-[#5D6375]" x-show="nextDayDateText" x-text="'(' + nextDayDateText + ')'"></span>
+                                <span x-text="recoveryInHours ? recoveryLabels[nextDayReportKey] : nextDayReportText"></span>
+                                <span class="text-xs font-normal text-[#5D6375]" x-show="nextDayDateText && !recoveryInHours" x-text="'(' + nextDayDateText + ')'"></span>
                             </div>
                         </div>
                     </div>
@@ -1157,7 +1157,7 @@
                                     $nd = \App\Models\LateWorkRequest::calculateNextDayReport($req->finish_time);
                                 @endphp
                                 <span class="lw-tag font-semibold text-[#B86A00]">
-                                    {{ in_array($nd['key'], ['half', 'full']) ? $nd['label'] . ' next day' : 'Report by ' . $nd['label'] }}
+                                    {{ $recoveryInHours ? 'Recovery: ' . $recoveryLabels[$nd['key']] : (in_array($nd['key'], ['half', 'full']) ? $nd['label'] . ' next day' : 'Report by ' . $nd['label']) }}
                                 </span>
                             @endif
 
@@ -1344,7 +1344,7 @@
                                     $nd = \App\Models\LateWorkRequest::calculateNextDayReport($r->finish_time);
                                 @endphp
                                 <span class="lw-tag font-bold text-[#B86A00]">
-                                    {{ in_array($nd['key'], ['half', 'full']) ? $nd['label'] . ' next day' : 'Report by ' . $nd['label'] }}
+                                    {{ $recoveryInHours ? 'Recovery: ' . $recoveryLabels[$nd['key']] : (in_array($nd['key'], ['half', 'full']) ? $nd['label'] . ' next day' : 'Report by ' . $nd['label']) }}
                                 </span>
                             @endif
 
@@ -1714,7 +1714,7 @@
                                     $nd = \App\Models\LateWorkRequest::calculateNextDayReport($r->finish_time);
                                 @endphp
                                 <span class="lw-tag font-bold text-[#B86A00]">
-                                    {{ in_array($nd['key'], ['half', 'full']) ? $nd['label'] . ' next day' : 'Report by ' . $nd['label'] }}
+                                    {{ $recoveryInHours ? 'Recovery: ' . $recoveryLabels[$nd['key']] : (in_array($nd['key'], ['half', 'full']) ? $nd['label'] . ' next day' : 'Report by ' . $nd['label']) }}
                                 </span>
                             @endif
                             @if($r->is_after_3pm)
@@ -2825,14 +2825,14 @@
                                     </select>
                                 </div>
                                 <div x-show="editData.type === 'late'">
-                                    <label class="text-[11px] font-semibold text-[#5D6375] block mb-1">Next Day Reporting Time</label>
+                                    <label class="text-[11px] font-semibold text-[#5D6375] block mb-1">{{ $recoveryInHours ? 'Late Work Recovery' : 'Next Day Reporting Time' }}</label>
                                     <select name="next_day" x-model="editData.next_day"
                                             class="w-full bg-white border border-[#D9DCE5] rounded-lg px-2.5 py-1.5 text-xs text-[#1A1E2C]">
-                                        <option value="normal">9:00 AM (Standard)</option>
-                                        <option value="10am">10:00 AM</option>
-                                        <option value="11am">11:00 AM</option>
-                                        <option value="half">Half day off</option>
-                                        <option value="full">Full day off</option>
+                                        <option value="normal">{{ $recoveryInHours ? $recoveryLabels['normal'] : '9:00 AM (Standard)' }}</option>
+                                        <option value="10am">{{ $recoveryInHours ? $recoveryLabels['10am'] : '10:00 AM' }}</option>
+                                        <option value="11am">{{ $recoveryInHours ? $recoveryLabels['11am'] : '11:00 AM' }}</option>
+                                        <option value="half">{{ $recoveryInHours ? $recoveryLabels['half'] : 'Half day off' }}</option>
+                                        <option value="full">{{ $recoveryInHours ? $recoveryLabels['full'] : 'Full day off' }}</option>
                                     </select>
                                 </div>
                             </div>
@@ -2943,25 +2943,25 @@
                             <thead>
                                 <tr class="bg-[#F4F5F8] border-b border-[#D9DCE5] font-bold text-[#1A1E2C]">
                                     <th class="p-3">Sign Out Time</th>
-                                    <th class="p-3">Time to report to work</th>
+                                    <th class="p-3">{{ $recoveryInHours ? 'Late work recovery' : 'Time to report to work' }}</th>
                                 </tr>
                             </thead>
                             <tbody class="divide-y divide-[#ECEEF3]">
                                 <tr class="hover:bg-amber-50/50 transition">
                                     <td class="p-3 font-medium text-[#1A1E2C]">Between 9.00 p.m. - 10.30 p.m.</td>
-                                    <td class="p-3 font-bold text-[#B86A00]">10.00 a.m.</td>
+                                    <td class="p-3 font-bold text-[#B86A00]">{{ $recoveryInHours ? $recoveryLabels['10am'] : '10.00 a.m.' }}</td>
                                 </tr>
                                 <tr class="hover:bg-amber-50/50 transition">
                                     <td class="p-3 font-medium text-[#1A1E2C]">Between 10.31 p.m. – 12.00 p.m.</td>
-                                    <td class="p-3 font-bold text-[#B86A00]">11.00 a.m.</td>
+                                    <td class="p-3 font-bold text-[#B86A00]">{{ $recoveryInHours ? $recoveryLabels['11am'] : '11.00 a.m.' }}</td>
                                 </tr>
                                 <tr class="hover:bg-emerald-50/50 transition">
                                     <td class="p-3 font-medium text-[#1A1E2C]">Between 12.01 – 3.00 a.m.</td>
-                                    <td class="p-3 font-bold text-emerald-700">Half day off</td>
+                                    <td class="p-3 font-bold text-emerald-700">{{ $recoveryInHours ? $recoveryLabels['half'] : 'Half day off' }}</td>
                                 </tr>
                                 <tr class="hover:bg-emerald-50/50 transition">
                                     <td class="p-3 font-medium text-[#1A1E2C]">Beyond 3.00 a.m.</td>
-                                    <td class="p-3 font-bold text-emerald-700">Full day off</td>
+                                    <td class="p-3 font-bold text-emerald-700">{{ $recoveryInHours ? $recoveryLabels['full'] : 'Full day off' }}</td>
                                 </tr>
                             </tbody>
                         </table>
@@ -3038,6 +3038,8 @@ function lateWorkApp() {
         cutoffNotice: '',
         isPastCutoff: false,
         isEligible: false,
+        recoveryInHours: {{ $recoveryInHours ? 'true' : 'false' }},
+        recoveryLabels: {{ Js::from($recoveryLabels) }},
         nextDayReportKey: '10am',
         nextDayReportText: '10.00 a.m.',
         nextDayPolicyText: 'Between 9.00 p.m. - 10.30 p.m.',

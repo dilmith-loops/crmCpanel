@@ -112,12 +112,12 @@
                     </tr>
                     @if($req->type !== 'weekend' && $req->next_day)
                     <tr>
-                        <td style="padding: 6px 0; font-size: 12px; font-weight: 700; color: #5d6375; text-transform: uppercase;">Next-Day Clock-in</td>
+                        <td style="padding: 6px 0; font-size: 12px; font-weight: 700; color: #5d6375; text-transform: uppercase;">{{ \App\Models\LateWorkRequest::recoveryInHours() ? 'Late Work Recovery' : 'Next-Day Clock-in' }}</td>
                         <td style="padding: 6px 0; font-size: 14px; font-weight: 600; color: #1a1e2c;">
                             @php
                                 $nd = \App\Models\LateWorkRequest::calculateNextDayReport($req->finish_time);
                             @endphp
-                            {{ $nd['label'] }} (Duty Leave entry needed)
+                            {{ \App\Models\LateWorkRequest::recoveryText($nd) }} (Duty Leave entry needed)
                         </td>
                     </tr>
                     @endif

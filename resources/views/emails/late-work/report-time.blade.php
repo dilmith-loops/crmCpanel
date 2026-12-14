@@ -3,7 +3,7 @@
 <head>
     <meta charset="utf-8">
     <meta name="viewport" content="width=device-width, initial-scale=1.0">
-    <title>Your Next-Day Reporting Time</title>
+    <title>{{ $inHours ? 'Your Late Work Recovery' : 'Your Next-Day Reporting Time' }}</title>
 </head>
 @php
     $labelStyle = 'padding: 6px 0; font-size: 12px; font-weight: 700; color: #5d6375; text-transform: uppercase; width: 42%;';
@@ -14,7 +14,11 @@
         <tr>
             <td style="background-color: #173528; padding: 28px 24px;">
                 <h1 style="color: #ffffff; margin: 0; font-size: 22px; font-weight: 700;">
-                    {{ $isUpdate ? 'Your Reporting Time Has Changed' : 'Your Next-Day Reporting Time' }}
+                    @if($inHours)
+                        {{ $isUpdate ? 'Your Late Work Recovery Has Changed' : 'Your Late Work Recovery' }}
+                    @else
+                        {{ $isUpdate ? 'Your Reporting Time Has Changed' : 'Your Next-Day Reporting Time' }}
+                    @endif
                 </h1>
                 <p style="color: #dfe9e4; margin: 4px 0 0 0; font-size: 13px;">Ref: {{ $req->reference_number }}</p>
             </td>
@@ -25,19 +29,19 @@
                 <p style="font-size: 14px; color: #5d6375; line-height: 1.6;">
                     Your approved late work on <strong>{{ $req->date->format('D, d M Y') }}</strong> has been checked against your fingerprint records.
                     @if($leftEarly)
-                        You clocked out earlier than your requested finish time, so your reporting time is based on when you actually left.
+                        You clocked out earlier than your requested finish time, so your {{ $inHours ? 'recovery' : 'reporting time' }} is based on when you actually left.
                     @endif
                     @if($isUpdate)
-                        A different clock-out time was recorded, so this replaces the reporting time we sent earlier.
+                        A different clock-out time was recorded, so this replaces the {{ $inHours ? 'recovery' : 'reporting time' }} we sent earlier.
                     @endif
                 </p>
 
                 <div style="background: #ddf1e6; border-left: 4px solid #1f7a4d; padding: 16px; margin: 20px 0; border-radius: 6px;">
                     <span style="display: block; font-size: 12px; font-weight: 700; color: #1f7a4d; text-transform: uppercase; margin-bottom: 4px;">
-                        {{ $isLeave ? 'Entitlement' : 'Report to work by' }}
+                        {{ $inHours ? 'Late work recovery' : ($isLeave ? 'Entitlement' : 'Report to work by') }}
                     </span>
-                    <strong style="font-size: 22px;">{{ $report['label'] }}</strong>
-                    <span style="font-size: 14px; color: #5d6375;">on {{ $day }}</span>
+                    <strong style="font-size: 22px;">{{ $recovery }}</strong>
+                    <span style="font-size: 14px; color: #5d6375;">{{ $inHours ? 'for ' . $req->date->format('D, d M Y') : 'on ' . $day }}</span>
                 </div>
 
                 <table width="100%" cellpadding="0" cellspacing="0" style="background-color: #eceef3; border-radius: 10px; padding: 18px; margin-bottom: 22px; border: 1px solid #d9dce5;">

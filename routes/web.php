@@ -324,6 +324,9 @@ Route::middleware(['auth'])->group(function () {
             Route::put('settings/departments/{department}', [SettingController::class, 'updateDepartment'])->name('settings.updateDepartment');
             Route::delete('settings/departments/{department}', [SettingController::class, 'destroyDepartment'])->name('settings.destroyDepartment');
 
+            // Late Work Settings
+            Route::post('settings/late-work', [SettingController::class, 'updateLateWork'])->name('settings.late-work.update');
+
             // Workflow Webhook Settings
             Route::post('settings/webhook', [SettingController::class, 'updateWebhook'])->name('settings.webhook.update');
             Route::post('settings/webhook/test', [SettingController::class, 'testWorkflowWebhook'])->name('settings.webhook.test');

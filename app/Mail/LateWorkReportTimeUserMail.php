@@ -30,8 +30,11 @@ class LateWorkReportTimeUserMail extends Mailable
         $day = $this->reportingDate->format('D, d M Y');
         $isLeave = in_array($this->report['key'], ['half', 'full'], true);
 
+        $inHours = LateWorkRequest::recoveryInHours();
+        $recovery = LateWorkRequest::recoveryText($this->report, $inHours);
+
         $subject = ($this->isUpdate ? 'Updated: ' : '')
-            . ($isLeave ? "{$this->report['label']} on {$day}" : "Report to work by {$this->report['label']} on {$day}")
+            . ($inHours ? "Late work recovery: {$recovery}" : ($isLeave ? "{$this->report['label']} on {$day}" : "Report to work by {$this->report['label']} on {$day}"))
             . " - {$req->reference_number}";
 
         return $this->from(
@@ -45,6 +48,8 @@ class LateWorkReportTimeUserMail extends Mailable
                 'staffName' => $req->user->name ?? 'Staff member',
                 'day' => $day,
                 'isLeave' => $isLeave,
+                'inHours' => $inHours,
+                'recovery' => $recovery,
                 'leftEarly' => $attendance['verified'] === false,
                 'clockIn' => $attendance['effective_in'],
                 'clockOut' => $attendance['effective_out'],

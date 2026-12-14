@@ -167,7 +167,10 @@ class LateWorkReportTimeService
 
         $reportingDate = self::reportingDate($request->date);
 
-        $emailed = $this->deliverOnce($request, $report['key'], 'report_notified', fn (bool $isUpdate) =>
+        // In hours mode a normal start earns nothing, so only email it to correct an earlier one.
+        $nothingToSay = $report['key'] === 'normal' && !$request->report_notified_key && LateWorkRequest::recoveryInHours();
+
+        $emailed = !$nothingToSay && $this->deliverOnce($request, $report['key'], 'report_notified', fn (bool $isUpdate) =>
             LateWorkMailService::sendReportTimeEmail($request, $report, $reportingDate, $isUpdate));
 
         // A normal 9:00 AM start is not a recovery; HR only hears of it to cancel one already sent.

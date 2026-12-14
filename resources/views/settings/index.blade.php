@@ -58,6 +58,11 @@
                             id="btn-maintenance">
                             <i class="fas fa-tools mr-2 text-orange-500"></i> Maintenance Mode
                         </button>
+                        <button onclick="showSection('late-work')"
+                            class="section-btn text-left px-3.5 py-2.5 sm:px-4 sm:py-3 rounded-lg bg-white shadow-sm border border-gray-100 hover:border-brand-blue transition-all shrink-0 text-xs sm:text-sm"
+                            id="btn-late-work">
+                            <i class="fas fa-moon mr-2 text-amber-600"></i> Late Work
+                        </button>
                         <button onclick="showSection('webhook')"
                             class="section-btn text-left px-3.5 py-2.5 sm:px-4 sm:py-3 rounded-lg bg-white shadow-sm border border-gray-100 hover:border-brand-blue transition-all shrink-0 text-xs sm:text-sm"
                             id="btn-webhook">
@@ -2047,6 +2052,51 @@
                         $lieuDbUrl = \App\Models\Setting::get('lieu_leave_webhook_url');
                         $activeLieuUrl = $lieuWebhookService->getWebhookUrl();
                     @endphp
+                    <section id="section-late-work" class="settings-section hidden space-y-6">
+                        <form action="{{ route('settings.late-work.update') }}" method="POST" class="bg-white rounded-xl shadow-md p-6 space-y-5">
+                            @csrf
+                            <div class="flex items-start justify-between gap-4">
+                                <div>
+                                    <h3 class="text-lg font-bold text-gray-800">Send weekday late work in hours</h3>
+                                    <p class="text-sm text-gray-500 mt-1">
+                                        When on, emails, the Late Work pages, the CSV export and the HR API show recovery hours, and the time to report to work is not shown or sent. Weekend and holiday lieu leave is not affected.
+                                    </p>
+                                </div>
+                                <label class="relative inline-flex items-center cursor-pointer shrink-0 mt-1">
+                                    <input type="checkbox" name="late_work_recovery_in_hours" value="1" aria-label="Send weekday late work in hours" {{ \App\Models\LateWorkRequest::recoveryInHours() ? 'checked' : '' }} class="sr-only peer">
+                                    <div class="w-11 h-6 bg-gray-200 peer-focus:ring-2 peer-focus:ring-emerald-300 rounded-full peer peer-checked:after:translate-x-full peer-checked:after:border-white after:content-[''] after:absolute after:top-[2px] after:left-[2px] after:bg-white after:border-gray-300 after:border after:rounded-full after:h-5 after:w-5 after:transition-all peer-checked:bg-emerald-600"></div>
+                                </label>
+                            </div>
+
+                            <table class="w-full text-left text-sm border border-gray-200">
+                                <thead class="bg-gray-50 text-gray-700">
+                                    <tr><th class="p-2.5">Sign out time</th><th class="p-2.5">Off: time to report</th><th class="p-2.5">On: recovery hours</th></tr>
+                                </thead>
+                                <tbody class="divide-y divide-gray-100">
+                                    @php $recoveryHours = \App\Models\LateWorkRequest::recoveryHours(); @endphp
+                                    @foreach(['21:00', '22:31', '00:01', '03:01'] as $signOut)
+                                        @php $bracket = \App\Models\LateWorkRequest::calculateNextDayReport($signOut); @endphp
+                                        <tr>
+                                            <td class="p-2.5">{{ $bracket['policy'] }}</td>
+                                            <td class="p-2.5">{{ $bracket['label'] }}</td>
+                                            <td class="p-2.5">
+                                                <div class="flex items-center gap-2">
+                                                    <input type="number" name="recovery_hours[{{ $bracket['key'] }}]" value="{{ old('recovery_hours.' . $bracket['key'], $recoveryHours[$bracket['key']]) }}"
+                                                        min="0.25" max="24" step="0.25" required aria-label="Recovery hours: {{ $bracket['policy'] }}"
+                                                        class="w-24 border border-gray-300 rounded-lg px-3 py-1.5 text-sm">
+                                                    <span class="text-gray-500">hours</span>
+                                                </div>
+                                            </td>
+                                        </tr>
+                                    @endforeach
+                                </tbody>
+                            </table>
+                            <p class="text-xs text-gray-500">Use 0.5 for 30 minutes and 1.5 for 1 hour 30 minutes. New hours also apply to past dates the HR system fetches again; emails already sent are not resent.</p>
+
+                            <button type="submit" class="px-5 py-2.5 bg-brand-blue text-white text-sm font-bold rounded-lg hover:opacity-90 transition">Save</button>
+                        </form>
+                    </section>
+
                     <section id="section-webhook" class="settings-section space-y-6 hidden">
                         <!-- Overview Header -->
                         <div class="bg-gradient-to-r from-purple-800 to-indigo-900 rounded-xl shadow-md p-6 text-white">
@@ -2267,7 +2317,11 @@
   <span class="text-purple-400">"reference_number"</span>: <span class="text-yellow-300">"LW-2026-0002"</span>,
   <span class="text-purple-400">"employee"</span>: { <span class="text-purple-400">"employee_number"</span>: <span class="text-yellow-300">"EMP-001"</span>, <span class="text-purple-400">"name"</span>: <span class="text-yellow-300">"Jane Doe"</span> },
   <span class="text-purple-400">"work"</span>: { <span class="text-purple-400">"date"</span>: <span class="text-yellow-300">"2026-12-08"</span>, <span class="text-purple-400">"requested_finish_time"</span>: <span class="text-yellow-300">"23:00"</span>, <span class="text-purple-400">"actual_clock_in"</span>: <span class="text-yellow-300">"09:00"</span>, <span class="text-purple-400">"actual_clock_out"</span>: <span class="text-yellow-300">"22:20"</span> },
-  <span class="text-purple-400">"late_work_recovery"</span>: { <span class="text-purple-400">"approved_by"</span>: <span class="text-yellow-300">"Sample HOD"</span>, <span class="text-purple-400">"time_to_report"</span>: <span class="text-yellow-300">"10:00"</span>, <span class="text-purple-400">"reporting_date"</span>: <span class="text-yellow-300">"2026-12-09"</span>, <span class="text-purple-400">"code"</span>: <span class="text-yellow-300">"10am"</span>, <span class="text-purple-400">"label"</span>: <span class="text-yellow-300">"10:00 AM"</span> }
+@if(\App\Models\LateWorkRequest::recoveryInHours())
+  <span class="text-purple-400">"late_work_recovery"</span>: { <span class="text-purple-400">"format"</span>: <span class="text-yellow-300">"hours"</span>, <span class="text-purple-400">"approved_by"</span>: <span class="text-yellow-300">"Sample HOD"</span>, <span class="text-purple-400">"recovery_hours"</span>: {{ \App\Models\LateWorkRequest::recoveryHours()['10am'] }}, <span class="text-purple-400">"label"</span>: <span class="text-yellow-300">"{{ \App\Models\LateWorkRequest::recoveryHoursLabel('10am') }}"</span>, <span class="text-purple-400">"policy"</span>: <span class="text-yellow-300">"{{ \App\Models\LateWorkRequest::calculateNextDayReport('22:00')['policy'] }}"</span> }
+@else
+  <span class="text-purple-400">"late_work_recovery"</span>: { <span class="text-purple-400">"format"</span>: <span class="text-yellow-300">"time"</span>, <span class="text-purple-400">"approved_by"</span>: <span class="text-yellow-300">"Sample HOD"</span>, <span class="text-purple-400">"time_to_report"</span>: <span class="text-yellow-300">"10:00"</span>, <span class="text-purple-400">"reporting_date"</span>: <span class="text-yellow-300">"2026-12-09"</span>, <span class="text-purple-400">"code"</span>: <span class="text-yellow-300">"10am"</span>, <span class="text-purple-400">"label"</span>: <span class="text-yellow-300">"10:00 AM"</span> }
+@endif
 }</pre>
                                 </div>
                             </div>

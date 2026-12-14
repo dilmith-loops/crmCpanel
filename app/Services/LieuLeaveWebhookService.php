@@ -162,7 +162,14 @@ class LieuLeaveWebhookService
                 'job_number' => $lateWorkRequest->job_number,
                 'reason' => $lateWorkRequest->reason,
             ],
-            'late_work_recovery' => [
+            'late_work_recovery' => LateWorkRequest::recoveryInHours() ? [
+                'format' => 'hours',
+                'approved_by' => $lateWorkRequest->decidedBy?->name,
+                'recovery_hours' => LateWorkRequest::recoveryHours()[$report['key']],
+                'label' => LateWorkRequest::recoveryHoursLabel($report['key']),
+                'policy' => $report['policy'],
+            ] : [
+                'format' => 'time',
                 'approved_by' => $lateWorkRequest->decidedBy?->name,
                 // Null when the recovery is a half or full day off rather than a later start.
                 'time_to_report' => match ($report['key']) {

@@ -103,7 +103,7 @@
             @if($lateWorkRequest->status === 'approved' && ($actualReport = $lateWorkRequest->actual_next_day_report))
                 <span class="lw-tag">
                     <i class="fas fa-clock text-[#B86A00] text-[10px]"></i>
-                    <span>Next day (by actual clock-out): <strong>{{ $actualReport['label'] }}</strong></span>
+                    <span>{{ ($recoveryInHours ?? false) ? 'Late work recovery' : 'Next day' }} (by actual clock-out): <strong>{{ \App\Models\LateWorkRequest::recoveryText($actualReport, $recoveryInHours ?? false) }}</strong></span>
                 </span>
             @endif
         </div>

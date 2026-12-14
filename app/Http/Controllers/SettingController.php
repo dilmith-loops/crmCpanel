@@ -3,6 +3,8 @@
 namespace App\Http\Controllers;
 
 use App\Models\Setting;
+use Illuminate\Support\Facades\Validator;
+use App\Models\LateWorkRequest;
 use App\Models\SeniorManager;
 use App\Models\SystemCurrency;
 use App\Models\StandardTerm;
@@ -1073,6 +1075,46 @@ class SettingController extends Controller
         return redirect()->route('settings.index', ['section' => 'webhook'])
             ->with('success', 'Workflow webhook settings updated successfully.')
             ->with('section', 'webhook');
+    }
+
+    /**
+     * Choose whether weekday late work is shown and sent as hours or as a reporting time,
+     * and how many hours each sign out bracket earns.
+     */
+    public function updateLateWork(Request $request)
+    {
+        if (!auth()->user()->hasAdminPrivileges() && !auth()->user()->hasRole('IT Admin')) {
+            abort(403, 'Unauthorized action.');
+        }
+
+        $brackets = array_keys(LateWorkRequest::DEFAULT_RECOVERY_HOURS);
+        $validator = Validator::make($request->all(), [
+            'recovery_hours' => 'required|array:' . implode(',', $brackets),
+            ...array_fill_keys(
+                array_map(fn ($key) => "recovery_hours.{$key}", $brackets),
+                'required|numeric|min:0.25|max:24|multiple_of:0.25'
+            ),
+        ], [
+            'recovery_hours.*' => 'Enter recovery hours from 0.25 to 24, in steps of 0.25 (15 minutes), for every row.',
+        ]);
+
+        if ($validator->fails()) {
+            return redirect()->route('settings.index', ['section' => 'late-work'])
+                ->withErrors($validator)
+                ->withInput();
+        }
+
+        $hours = array_map('floatval', $validator->validated()['recovery_hours']);
+        Setting::set('late_work_recovery_hours', json_encode($hours), 'late_work');
+
+        $inHours = $request->boolean('late_work_recovery_in_hours');
+        Setting::set('late_work_recovery_in_hours', $inHours ? '1' : '0', 'late_work');
+
+        return redirect()->route('settings.index', ['section' => 'late-work'])
+            ->with('success', $inHours
+                ? 'Weekday late work is now sent in hours.'
+                : 'Weekday late work is now sent as a time to report.')
+            ->with('section', 'late-work');
     }
 
     public function testWorkflowWebhook(Request $request, \App\Services\WorkflowWebhookService $webhookService)

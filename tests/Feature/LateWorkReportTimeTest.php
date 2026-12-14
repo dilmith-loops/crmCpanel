@@ -317,4 +317,129 @@ class LateWorkReportTimeTest extends TestCase
         $this->actingAs($this->staff)->get(route('late-work.index', ['tab' => 'mine']))
             ->assertOk()->assertSee('Next day (by actual clock-out)');
     }
+
+    public function test_settings_toggle_is_admin_only_and_renders(): void
+    {
+        $this->actingAs($this->staff)->post(route('settings.late-work.update'), ['late_work_recovery_in_hours' => '1', 'recovery_hours' => LateWorkRequest::DEFAULT_RECOVERY_HOURS]);
+        $this->assertFalse(LateWorkRequest::recoveryInHours());
+
+        $admin = User::factory()->create(['role' => 'IT Admin']);
+        $this->actingAs($admin)->post(route('settings.late-work.update'), ['late_work_recovery_in_hours' => '1', 'recovery_hours' => LateWorkRequest::DEFAULT_RECOVERY_HOURS])->assertRedirect();
+        $this->assertTrue(LateWorkRequest::recoveryInHours());
+        $this->actingAs($admin)->get(route('settings.index', ['section' => 'late-work']))
+            ->assertOk()->assertSee('Send weekday late work in hours')
+            ->assertSee('recovery_hours')->assertDontSee('time_to_report');
+
+        $this->actingAs($admin)->post(route('settings.late-work.update'), ['recovery_hours' => LateWorkRequest::DEFAULT_RECOVERY_HOURS])->assertRedirect();
+        $this->assertFalse(LateWorkRequest::recoveryInHours());
+    }
+
+    public static function recoveryHours(): array
+    {
+        return [
+            ['2026-12-08 22:00:00', 1, '1 hr'],
+            ['2026-12-08 23:17:00', 2, '2 hrs'],
+            ['2026-12-09 01:20:00', 4, '4 hrs'],
+            ['2026-12-09 03:30:00', 8, '8 hrs'],
+        ];
+    }
+
+    #[DataProvider('recoveryHours')]
+    public function test_hours_mode_sends_hours_and_no_reporting_time_anywhere(string $out, int $hours, string $label): void
+    {
+        Setting::set('late_work_recovery_in_hours', '1', 'late_work');
+        $this->fakeHr(200);
+        config(['services.hr_api.secret' => 'x']);
+        $req = $this->lateRequest(['decided_by' => $this->hod->id, 'decided_at' => now()]);
+        $this->punch('CHECK IN', '2026-12-08 09:00:00');
+        $this->punch('CHECK OUT', $out);
+
+        $reportingTime = '/(10|11)[:.]00 ?a\.?m|report to work by|Half day off|Full day off|Reporting Time|Clock-in Next/i';
+
+        Mail::assertSent(LateWorkReportTimeUserMail::class, function ($mail) use ($label, $reportingTime) {
+            $mail->assertHasSubject("Late work recovery: {$label} - {$mail->lateWorkRequest->reference_number}");
+            $mail->assertSeeInHtml($label);
+            $this->assertDoesNotMatchRegularExpression($reportingTime, $mail->render());
+            return true;
+        });
+
+        foreach ([
+            \App\Mail\LateWorkDecisionUserMail::class,
+            \App\Mail\LateWorkApprovedHRNotificationMail::class,
+            \App\Mail\LateWorkSubmittedUserConfirmationMail::class,
+            \App\Mail\LateWorkSubmittedHODMail::class,
+        ] as $class) {
+            $html = (new $class($req->fresh()))->render();
+            $this->assertStringContainsString('Late Work Recovery', $html);
+            $this->assertDoesNotMatchRegularExpression($reportingTime, $html);
+            $this->assertStringNotContainsString('Next-Day Clock-in', $html);
+        }
+
+        $check = function (array $recovery) use ($hours, $label) {
+            $this->assertSame(['format', 'approved_by', 'recovery_hours', 'label', 'policy'], array_keys($recovery));
+            $this->assertSame([$hours, $label, 'hours'], [$recovery['recovery_hours'], $recovery['label'], $recovery['format']]);
+            return true;
+        };
+        Http::assertSent(fn ($r) => $check($r['late_work_recovery']));
+
+        $api = $this->withToken('x')->getJson('/api/hr/entitlements?from=2026-12-01&to=2026-12-09')->assertOk();
+        $check($api->json('data.late_work_recoveries.0.late_work_recovery'));
+
+        $this->actingAs($this->staff)->get(route('late-work.index', ['tab' => 'mine']))
+            ->assertOk()
+            ->assertSee('Recovery: 1 hr')
+            ->assertSee('Late work recovery (by actual clock-out)')
+            ->assertDontSee('Report by')
+            ->assertDontSee('Time to report to work');
+    }
+
+    public function test_hours_mode_does_not_email_when_nothing_is_earned(): void
+    {
+        Setting::set('late_work_recovery_in_hours', '1', 'late_work');
+        $this->lateRequest(['finish_time' => '20:00']);
+        $this->punch('CHECK IN', '2026-12-08 09:00:00');
+        $this->punch('CHECK OUT', '2026-12-08 20:30:00');
+        Mail::assertNothingSent();
+    }
+
+    public function test_recovery_hours_edited_in_settings_are_used_everywhere(): void
+    {
+        $this->fakeHr(200);
+        config(['services.hr_api.secret' => 'x']);
+        $admin = User::factory()->create(['role' => 'IT Admin']);
+        $this->actingAs($admin)->post(route('settings.late-work.update'), [
+            'late_work_recovery_in_hours' => '1',
+            'recovery_hours' => ['10am' => '0.5', '11am' => '1.5', 'half' => '4', 'full' => '8'],
+        ])->assertSessionHasNoErrors();
+
+        $this->assertSame(
+            ['normal' => 'None', '10am' => '30 minutes', '11am' => '1.5 hrs', 'half' => '4 hrs', 'full' => '8 hrs'],
+            LateWorkRequest::recoveryLabels()
+        );
+
+        $this->lateRequest(['decided_by' => $this->hod->id, 'decided_at' => now()]);
+        $this->punch('CHECK IN', '2026-12-08 09:00:00');
+        $this->punch('CHECK OUT', '2026-12-08 23:17:00');
+
+        Mail::assertSent(LateWorkReportTimeUserMail::class, fn ($m) => str_contains($m->render(), '1.5 hrs'));
+        Http::assertSent(fn ($r) => $r['late_work_recovery']['recovery_hours'] === 1.5);
+        $this->withToken('x')->getJson('/api/hr/entitlements?from=2026-12-01&to=2026-12-09')
+            ->assertJsonPath('data.late_work_recoveries.0.late_work_recovery.recovery_hours', 1.5);
+        $this->actingAs($this->staff)->get(route('late-work.index', ['tab' => 'mine']))
+            ->assertOk()->assertSee('Recovery: 30 minutes')->assertSee('1.5 hrs');
+    }
+
+    public function test_invalid_recovery_hours_are_rejected_and_nothing_is_saved(): void
+    {
+        $admin = User::factory()->create(['role' => 'IT Admin']);
+        foreach (['', '0', '-1', '25', '1.1', 'abc'] as $bad) {
+            $this->actingAs($admin)->post(route('settings.late-work.update'), [
+                'late_work_recovery_in_hours' => '1',
+                'recovery_hours' => ['10am' => $bad] + LateWorkRequest::DEFAULT_RECOVERY_HOURS,
+            ])->assertRedirect(route('settings.index', ['section' => 'late-work']))
+                ->assertSessionHasErrors('recovery_hours.10am');
+        }
+        $this->assertFalse(LateWorkRequest::recoveryInHours());
+        $this->assertSame(['normal' => 0] + LateWorkRequest::DEFAULT_RECOVERY_HOURS, LateWorkRequest::recoveryHours());
+    }
 }
