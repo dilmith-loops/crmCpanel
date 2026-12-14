@@ -4,6 +4,7 @@ namespace App\Http\Controllers\Api;
 
 use App\Http\Controllers\Controller;
 use App\Models\AttendanceLog;
+use App\Models\LateWorkCancellation;
 use App\Models\LateWorkRequest;
 use App\Services\LateWorkReportTimeService;
 use App\Services\LieuLeaveWebhookService;
@@ -43,7 +44,7 @@ class HrEntitlementController extends Controller
 
         $requests = $this->finishedRequests($from, $to, $request->query('employee_number'));
         $type = $request->query('type');
-        $data = ['late_work_recoveries' => [], 'lieu_leaves' => []];
+        $data = ['late_work_recoveries' => [], 'lieu_leaves' => [], 'cancelled' => []];
 
         if ($type !== 'lieu_leave') {
             $data['late_work_recoveries'] = $this->oncePerDay(
@@ -58,6 +59,8 @@ class HrEntitlementController extends Controller
                 'lieu_webhook_key'
             )->map(fn ($r) => $webhook->buildPayload($r))->all();
         }
+
+        $data['cancelled'] = $this->cancellations($from, $to, $type, $request->query('employee_number'));
 
         return response()->json([
             'success' => true,
@@ -89,6 +92,28 @@ class HrEntitlementController extends Controller
         $logs = AttendanceLog::mapForRequests($requests);
 
         return $requests->each(fn ($r) => $r->setAttendanceLog($logs[$r->id] ?? null))->values();
+    }
+
+    /**
+     * Approved requests since deleted or un-approved. Matches the work date or the date of the
+     * cancellation, so HR still hears about old shifts cancelled recently.
+     *
+     * @return array<int, array<string, mixed>>
+     */
+    private function cancellations(Carbon $from, Carbon $to, ?string $type, ?string $employeeNumber): array
+    {
+        $range = [$from->toDateString() . ' 00:00:00', $to->toDateString() . ' 23:59:59'];
+        $wanted = AttendanceLog::normalizeAttendanceUserId($employeeNumber);
+
+        return LateWorkCancellation::where(fn ($q) => $q->whereBetween('work_date', $range)->orWhereBetween('cancelled_at', $range))
+            ->when($type, fn ($q) => $q->where('record_type', $type))
+            ->orderBy('cancelled_at')
+            ->orderBy('id')
+            ->get()
+            ->filter(fn ($c) => $wanted === '' || AttendanceLog::normalizeAttendanceUserId($c->employee_number) === $wanted)
+            ->map(fn ($c) => $c->toPayload())
+            ->values()
+            ->all();
     }
 
     /**

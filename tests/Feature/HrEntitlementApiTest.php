@@ -97,6 +97,52 @@ class HrEntitlementApiTest extends TestCase
             ->assertJsonCount(0, 'data.late_work_recoveries')->assertJsonCount(1, 'data.lieu_leaves');
     }
 
+    public function test_deleted_request_leaves_the_api_and_is_listed_as_cancelled(): void
+    {
+        $admin = User::factory()->create(['role' => 'IT Admin']);
+        $req = $this->approved(['type' => 'late', 'finish_time' => '21:00', 'date' => '2026-12-10']);
+        $this->clocked('2026-12-10', '09:00', '22:20');
+        $this->fetch()->assertJsonCount(1, 'data.late_work_recoveries')->assertJsonCount(0, 'data.cancelled');
+
+        $this->actingAs($admin)->delete(route('late-work.destroy', $req))->assertRedirect();
+        $this->assertDatabaseMissing('late_work_requests', ['id' => $req->id]);
+
+        $this->fetch()->assertJsonCount(0, 'data.late_work_recoveries')
+            ->assertJsonCount(1, 'data.cancelled')
+            ->assertJsonPath('data.cancelled.0.request_id', $req->id)
+            ->assertJsonPath('data.cancelled.0.reference_number', $req->reference_number)
+            ->assertJsonPath('data.cancelled.0.record_type', 'late_work_recovery')
+            ->assertJsonPath('data.cancelled.0.reason', 'deleted')
+            ->assertJsonPath('data.cancelled.0.work_date', '2026-12-10')
+            ->assertJsonPath('data.cancelled.0.employee.employee_number', '000132');
+        $this->fetch('?type=lieu_leave')->assertJsonCount(0, 'data.cancelled');
+        $this->fetch('?employee_number=999')->assertJsonCount(0, 'data.cancelled');
+
+        // The deleted number is not given to the next request
+        $this->assertGreaterThan($req->reference_number, LateWorkRequest::generateReferenceNumber());
+    }
+
+    public function test_old_shift_deleted_today_is_still_reported(): void
+    {
+        $this->approved(['type' => 'weekend', 'date' => '2026-09-05', 'start_time' => '09:00', 'finish_time' => '17:00', 'lieu' => 'full'])->delete();
+        $this->fetch()->assertJsonCount(1, 'data.cancelled')->assertJsonPath('data.cancelled.0.record_type', 'lieu_leave');
+        $this->fetch('?from=2026-10-01&to=2026-10-20')->assertJsonCount(0, 'data.cancelled');
+    }
+
+    public function test_unapproving_cancels_and_reapproving_clears_it(): void
+    {
+        $late = ['type' => 'late', 'finish_time' => '21:00', 'date' => '2026-12-10'];
+        $req = $this->approved($late);
+        $this->approved($late + ['status' => 'pending'])->update(['status' => 'declined']); // never approved
+        $this->approved(['status' => 'pending'] + $late)->delete();
+
+        $req->update(['status' => 'declined']);
+        $this->fetch()->assertJsonCount(1, 'data.cancelled')->assertJsonPath('data.cancelled.0.reason', 'declined');
+
+        $req->update(['status' => 'approved']);
+        $this->fetch()->assertJsonCount(0, 'data.cancelled');
+    }
+
     public function test_rejects_bad_ranges(): void
     {
         foreach (['?from=12/12/2026', '?from=2026-01-01&to=2026-12-01', '?from=2026-12-12&to=2026-12-01', '?type=salary', '?from[]=x'] as $query) {

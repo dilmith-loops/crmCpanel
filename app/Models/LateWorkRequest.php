@@ -73,6 +73,24 @@ class LateWorkRequest extends Model
                 $request->lieu_webhook_at = null;
             }
         });
+
+        // Tell HR when something it may already have credited no longer stands.
+        static::updated(function (self $request) {
+            if (!$request->wasChanged('status')) {
+                return;
+            }
+            if ($request->status === 'approved') {
+                LateWorkCancellation::where('request_id', $request->id)->delete();
+            } elseif ($request->getOriginal('status') === 'approved') {
+                LateWorkCancellation::record($request, $request->status);
+            }
+        });
+
+        static::deleted(function (self $request) {
+            if ($request->status === 'approved') {
+                LateWorkCancellation::record($request, 'deleted');
+            }
+        });
     }
 
     /**
@@ -617,6 +635,13 @@ class LateWorkRequest extends Model
         $year = date('Y');
         $last = self::whereYear('created_at', $year)->orderBy('id', 'desc')->first();
         $sequence = $last ? (((int) substr($last->reference_number, -4)) + 1) : 1;
+
+        // HR may hold the numbers of deleted requests, so never hand one out again.
+        $cancelled = LateWorkCancellation::where('reference_number', 'like', "LW-{$year}-%")->max('reference_number');
+        if ($cancelled) {
+            $sequence = max($sequence, ((int) substr($cancelled, -4)) + 1);
+        }
+
         return 'LW-' . $year . '-' . str_pad($sequence, 4, '0', STR_PAD_LEFT);
     }
 
