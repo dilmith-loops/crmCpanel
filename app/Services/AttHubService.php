@@ -162,11 +162,13 @@ class AttHubService
             $allPunches = [];
             $page = 1;
             $maxPages = 50;
+            // Include the following morning so after-midnight clock-outs on the last day are found.
+            $fetchTo = Carbon::parse($toDate)->addDay()->format('Y-m-d');
 
             do {
                 $query = [
                     'from' => $fromDate,
-                    'to' => $toDate,
+                    'to' => $fetchTo,
                     'per_page' => 200,
                     'page' => $page,
                 ];
@@ -197,7 +199,7 @@ class AttHubService
                 $page++;
             } while ($page <= $lastPage && $page <= $maxPages);
 
-            // Group raw punches by (attendance_user_id, Y-m-d)
+            // Group raw punches by (attendance_user_id, work date), keeping only the requested dates
             $grouped = [];
             foreach ($allPunches as $punch) {
                 $uid = trim((string) ($punch['user_id'] ?? ''));
@@ -206,19 +208,26 @@ class AttHubService
                     continue;
                 }
                 try {
-                    $dateYmd = Carbon::parse((string) $rawTime)->format('Y-m-d');
+                    [$dateYmd] = AttendanceLog::resolvePunchWorkDay(Carbon::parse((string) $rawTime), $punch['punch_state'] ?? null);
                 } catch (\Throwable $e) {
+                    continue;
+                }
+                if ($dateYmd < $fromDate || $dateYmd > $toDate) {
                     continue;
                 }
                 $grouped[$uid . '|' . $dateYmd][] = $punch;
             }
 
             $daysSynced = 0;
+            $syncedDates = [];
             foreach ($grouped as $key => $punches) {
                 [$uid, $dateYmd] = explode('|', $key, 2);
                 AttendanceLog::syncFromRawPunches($uid, $dateYmd, $punches);
+                $syncedDates[$dateYmd] = $dateYmd;
                 $daysSynced++;
             }
+
+            app(LateWorkReportTimeService::class)->processDates($syncedDates);
 
             return [
                 'success' => true,

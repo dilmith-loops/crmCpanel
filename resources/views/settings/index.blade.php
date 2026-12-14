@@ -2118,7 +2118,7 @@
                                             <span>Lieu Leave Webhook Integration (Weekend &amp; Public Holiday)</span>
                                         </h5>
                                         <p class="text-xs text-gray-500 mt-0.5">
-                                            Automatically dispatches the calculated lieu leave entitlement (e.g. <code>Entitled: Full Day Leave (1.0 day)</code>, <code>Half Day Leave (0.5 day)</code>, <code>1.5 days</code>) whenever a weekend or public holiday work request is approved.
+                                            Automatically dispatches the calculated lieu leave entitlement (e.g. <code>Entitled: Full Day Leave (1.0 day)</code>, <code>Half Day Leave (0.5 day)</code>, <code>1.5 days</code>) for approved weekend or public holiday work, calculated from the actual fingerprint hours, up to the approved hours, once they are known (work from home uses the requested hours). Approved weekday late work is sent to the same URL as a <strong>late work recovery</strong> (approved by and time to report) once the actual clock-out is known.
                                         </p>
                                     </div>
 
@@ -2256,7 +2256,18 @@
   <span class="text-purple-400">"reference_number"</span>: <span class="text-yellow-300">"LW-2026-0001"</span>,
   <span class="text-purple-400">"employee"</span>: { <span class="text-purple-400">"employee_number"</span>: <span class="text-yellow-300">"EMP-001"</span>, <span class="text-purple-400">"name"</span>: <span class="text-emerald-300">"Jane Doe"</span>, <span class="text-purple-400">"email"</span>: <span class="text-emerald-300">"jane@loopsintegrated.com"</span>, <span class="text-purple-400">"department"</span>: <span class="text-emerald-300">"Tech"</span> },
   <span class="text-purple-400">"work"</span>: { <span class="text-purple-400">"work_category"</span>: <span class="text-yellow-300">"weekend"</span>, <span class="text-purple-400">"is_public_holiday"</span>: false, <span class="text-purple-400">"date"</span>: <span class="text-yellow-300">"2026-12-12"</span>, <span class="text-purple-400">"start_time"</span>: <span class="text-yellow-300">"09:00"</span>, <span class="text-purple-400">"finish_time"</span>: <span class="text-yellow-300">"18:00"</span>, <span class="text-purple-400">"duration_hours"</span>: 9 },
+  <span class="text-purple-400">"lieu_leave_count"</span>: 1,
   <span class="text-purple-400">"lieu_leave"</span>: { <span class="text-purple-400">"code"</span>: <span class="text-yellow-300">"full"</span>, <span class="text-purple-400">"days"</span>: 1, <span class="text-purple-400">"label"</span>: <span class="text-emerald-300">"Full day (1.0)"</span>, <span class="text-purple-400">"entitled"</span>: <span class="text-emerald-300">"Entitled: Full Day Leave (1.0 day)"</span> }
+}</pre>
+                                </div>
+                                <h5 class="text-xs font-bold uppercase tracking-wider text-gray-500 mt-4 mb-2">Late Work Recovery JSON Payload Structure</h5>
+                                <div class="bg-slate-900 text-slate-200 p-4 rounded-xl text-xs font-mono overflow-x-auto">
+<pre>{
+  <span class="text-purple-400">"event"</span>: <span class="text-yellow-300">"late_work.recovery"</span>,
+  <span class="text-purple-400">"reference_number"</span>: <span class="text-yellow-300">"LW-2026-0002"</span>,
+  <span class="text-purple-400">"employee"</span>: { <span class="text-purple-400">"employee_number"</span>: <span class="text-yellow-300">"EMP-001"</span>, <span class="text-purple-400">"name"</span>: <span class="text-yellow-300">"Jane Doe"</span> },
+  <span class="text-purple-400">"work"</span>: { <span class="text-purple-400">"date"</span>: <span class="text-yellow-300">"2026-12-08"</span>, <span class="text-purple-400">"requested_finish_time"</span>: <span class="text-yellow-300">"23:00"</span>, <span class="text-purple-400">"actual_clock_in"</span>: <span class="text-yellow-300">"09:00"</span>, <span class="text-purple-400">"actual_clock_out"</span>: <span class="text-yellow-300">"22:20"</span> },
+  <span class="text-purple-400">"late_work_recovery"</span>: { <span class="text-purple-400">"approved_by"</span>: <span class="text-yellow-300">"Sample HOD"</span>, <span class="text-purple-400">"time_to_report"</span>: <span class="text-yellow-300">"10:00"</span>, <span class="text-purple-400">"reporting_date"</span>: <span class="text-yellow-300">"2026-12-09"</span>, <span class="text-purple-400">"code"</span>: <span class="text-yellow-300">"10am"</span>, <span class="text-purple-400">"label"</span>: <span class="text-yellow-300">"10:00 AM"</span> }
 }</pre>
                                 </div>
                             </div>

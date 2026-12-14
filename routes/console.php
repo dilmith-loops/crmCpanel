@@ -11,3 +11,4 @@ use Illuminate\Support\Facades\Schedule;
 
 Schedule::command('invoices:check-pending')->daily();
 Schedule::command('petty-cash:send-iou-reminders')->daily();
+Schedule::command('late-work:send-report-times')->dailyAt('06:05');

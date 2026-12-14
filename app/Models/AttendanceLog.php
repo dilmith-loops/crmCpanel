@@ -11,6 +11,9 @@ class AttendanceLog extends Model
 {
     use HasFactory;
 
+    /** Raw CHECK OUT punches before this hour belong to the previous day's shift. */
+    public const OVERNIGHT_CUTOFF_HOUR = 6;
+
     protected $fillable = [
         'crm_user_id',
         'attendance_user_id',
@@ -218,6 +221,36 @@ class AttendanceLog extends Model
     }
 
     /**
+     * Work date and HH:MM a raw punch belongs to. A CHECK OUT before 6 AM closes the previous
+     * day's shift; midnight is stored as "24:00" because "00:00" means "no punch".
+     *
+     * @return array{0: string, 1: string}
+     */
+    public static function resolvePunchWorkDay(Carbon $punchedAt, ?string $state): array
+    {
+        $isOut = str_contains(strtoupper((string) $state), 'OUT');
+        if ($isOut && $punchedAt->hour < self::OVERNIGHT_CUTOFF_HOUR) {
+            $time = $punchedAt->format('H:i');
+            return [$punchedAt->copy()->subDay()->format('Y-m-d'), $time === '00:00' ? '24:00' : $time];
+        }
+
+        return [$punchedAt->format('Y-m-d'), $punchedAt->format('H:i')];
+    }
+
+    /**
+     * Whether clock-out $a is later than $b within one shift (01:20 is later than 18:30).
+     */
+    protected static function isLaterClockOut(string $a, string $b): bool
+    {
+        $minutes = function (string $time): int {
+            [$h, $m] = array_map('intval', explode(':', $time));
+            return ($h < self::OVERNIGHT_CUTOFF_HOUR ? $h + 24 : $h) * 60 + $m;
+        };
+
+        return $minutes($a) > $minutes($b);
+    }
+
+    /**
      * Upsert an AttendanceLog from either a daily-summary webhook row or an AttHub raw punch row.
      */
     public static function upsertFromWebhookRow(
@@ -302,8 +335,8 @@ class AttendanceLog extends Model
             return null;
         }
 
-        $dateYmd = $punchDt->format('Y-m-d');
-        $timeHi = $punchDt->format('H:i');
+        $stateRaw = strtoupper(trim((string) ($row['punch_state'] ?? $row['state'] ?? $row['status'] ?? '')));
+        [$dateYmd, $timeHi] = self::resolvePunchWorkDay($punchDt, $stateRaw);
 
         $existing = self::where('attendance_user_id', $attendanceUserId)
             ->whereDate('attendance_date', $dateYmd)
@@ -311,7 +344,6 @@ class AttendanceLog extends Model
 
         $crmUser = self::resolveCrmUser($attendanceUserId, $employeeName);
 
-        $stateRaw = strtoupper(trim((string) ($row['punch_state'] ?? $row['state'] ?? $row['status'] ?? '')));
         $direction = 'unknown';
         if (str_contains($stateRaw, 'OUT')) {
             $direction = 'out';
@@ -340,10 +372,10 @@ class AttendanceLog extends Model
             if (!self::isValidPunchTime($clockOut)) {
                 $clockOut = $timeHi;
             } elseif (self::isValidPunchTime($clockIn2)) {
-                if (!self::isValidPunchTime($clockOut2) || $timeHi > $clockOut2) {
+                if (!self::isValidPunchTime($clockOut2) || self::isLaterClockOut($timeHi, $clockOut2)) {
                     $clockOut2 = $timeHi;
                 }
-            } elseif ($timeHi > $clockOut) {
+            } elseif (self::isLaterClockOut($timeHi, $clockOut)) {
                 $clockOut = $timeHi;
             }
         }
@@ -352,7 +384,7 @@ class AttendanceLog extends Model
             'crm_user_id' => $crmUser?->id ?? $existing?->crm_user_id,
             'employee_name' => $employeeName ?: $existing?->employee_name,
             'attendance_date' => $dateYmd,
-            'day_type' => $existing?->day_type ?: ($punchDt->isWeekend() ? 'Weekend' : 'Working Day'),
+            'day_type' => $existing?->day_type ?: (Carbon::parse($dateYmd)->isWeekend() ? 'Weekend' : 'Working Day'),
             'pr_ab' => $existing?->pr_ab ?: 'Pr',
             'clock_in' => $clockIn,
             'clock_out' => $clockOut,
@@ -398,8 +430,8 @@ class AttendanceLog extends Model
             } catch (\Throwable $e) {
                 continue;
             }
-            $timeHi = $dt->format('H:i');
             $state = strtoupper(trim((string) ($p['punch_state'] ?? '')));
+            [, $timeHi] = self::resolvePunchWorkDay($dt, $state);
             if (str_contains($state, 'OUT')) {
                 $outTimes[] = $timeHi;
             } elseif (str_contains($state, 'IN')) {

@@ -94,6 +94,18 @@
                     <span>Late: {{ $att['late'] }}</span>
                 </span>
             @endif
+            @if($lateWorkRequest->status === 'approved' && ($actualLieu = $lateWorkRequest->actual_lieu) && $actualLieu['source'] === 'fingerprint')
+                <span class="lw-tag">
+                    <i class="fas fa-calendar-check text-[#B86A00] text-[10px]"></i>
+                    <span>Lieu by actual hours ({{ $actualLieu['hours'] }}h{{ $actualLieu['worked_hours'] > $actualLieu['hours'] ? ', capped at approved' : '' }}): <strong>{{ $lateWorkRequest->counted_lieu_days }} day(s)</strong></span>
+                </span>
+            @endif
+            @if($lateWorkRequest->status === 'approved' && ($actualReport = $lateWorkRequest->actual_next_day_report))
+                <span class="lw-tag">
+                    <i class="fas fa-clock text-[#B86A00] text-[10px]"></i>
+                    <span>Next day (by actual clock-out): <strong>{{ $actualReport['label'] }}</strong></span>
+                </span>
+            @endif
         </div>
     @else
         <div class="text-[11px] text-[#5D6375] flex items-center gap-1.5">

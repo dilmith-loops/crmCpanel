@@ -58,130 +58,163 @@ class LieuLeaveWebhookTest extends TestCase
         ]);
     }
 
-    public function test_weekend_approval_dispatches_signed_lieu_leave_webhook_for_half_full_and_one_and_half_days(): void
+    private const URL = 'https://hr.loops.test/webhooks/lieu-leave';
+
+    private function fakeHr(): void
     {
-        $webhookUrl = 'https://hr.loops.test/webhooks/lieu-leave';
-        Config::set('services.lieu_leave.webhook_url', $webhookUrl);
+        Config::set('services.lieu_leave.webhook_url', self::URL);
         Config::set('services.lieu_leave.webhook_secret', 'lieu-secret-123');
-
-        Http::fake([
-            $webhookUrl => Http::response(['ok' => true], 200),
-        ]);
-
-        $sat = now()->next(Carbon::SATURDAY)->toDateString();
-
-        // 1. Half day (5 hours: 09:00 - 14:00)
-        $this->actingAs($this->staff)->post(route('late-work.store'), [
-            'type' => 'weekend',
-            'dept_id' => $this->dept->id,
-            'date' => $sat,
-            'start_time' => '09:00',
-            'finish_time' => '14:00',
-            'job_number' => 'JOB-HALF',
-            'reason' => 'Weekend sprint patch',
-        ])->assertRedirect();
-
-        $halfReq = LateWorkRequest::where('job_number', 'JOB-HALF')->firstOrFail();
-        $this->assertSame('half', $halfReq->lieu);
-
-        // Must not fire before approval
-        Http::assertNothingSent();
-
-        $this->actingAs($this->hod)->post(route('late-work.approve', $halfReq))->assertRedirect();
-
-        Http::assertSent(function ($request) use ($webhookUrl, $halfReq) {
-            $data = $request->data();
-            $sig = $request->header('X-Webhook-Signature')[0] ?? null;
-
-            return $request->url() === $webhookUrl
-                && ($request->header('X-Webhook-Event')[0] ?? null) === 'lieu_leave.entitled'
-                && ($request->header('X-Webhook-Token')[0] ?? null) === 'lieu-secret-123'
-                && !empty($sig)
-                && $data['reference_number'] === $halfReq->reference_number
-                && $data['employee']['employee_number'] === 'EMP-042'
-                && $data['work']['work_category'] === 'weekend'
-                && $data['lieu_leave']['code'] === 'half'
-                && (float) $data['lieu_leave']['days'] === 0.5
-                && $data['lieu_leave']['entitled'] === 'Entitled: Half Day Leave (0.5 day)';
-        });
-
-        // 2. Full day (9 hours: 09:00 - 18:00)
-        $this->actingAs($this->staff)->post(route('late-work.store'), [
-            'type' => 'weekend',
-            'dept_id' => $this->dept->id,
-            'date' => $sat,
-            'start_time' => '09:00',
-            'finish_time' => '18:00',
-            'job_number' => 'JOB-FULL',
-            'reason' => 'Server migration',
-        ])->assertRedirect();
-
-        $fullReq = LateWorkRequest::where('job_number', 'JOB-FULL')->firstOrFail();
-        $this->actingAs($this->hod)->post(route('late-work.approve', $fullReq))->assertRedirect();
-
-        Http::assertSent(function ($request) use ($fullReq) {
-            $data = $request->data();
-            return $data['reference_number'] === $fullReq->reference_number
-                && $data['lieu_leave']['code'] === 'full'
-                && (float) $data['lieu_leave']['days'] === 1.0
-                && $data['lieu_leave']['entitled'] === 'Entitled: Full Day Leave (1.0 day)';
-        });
-
-        // 3. 1.5 days (13 hours: 08:00 - 21:00)
-        $this->actingAs($this->staff)->post(route('late-work.store'), [
-            'type' => 'weekend',
-            'dept_id' => $this->dept->id,
-            'date' => $sat,
-            'start_time' => '08:00',
-            'finish_time' => '21:00',
-            'job_number' => 'JOB-15D',
-            'reason' => 'Full launch rollout',
-        ])->assertRedirect();
-
-        $oneAndHalfReq = LateWorkRequest::where('job_number', 'JOB-15D')->firstOrFail();
-        $this->actingAs($this->hod)->post(route('late-work.approve', $oneAndHalfReq))->assertRedirect();
-
-        Http::assertSent(function ($request) use ($oneAndHalfReq) {
-            $data = $request->data();
-            return $data['reference_number'] === $oneAndHalfReq->reference_number
-                && $data['lieu_leave']['code'] === 'one_and_half'
-                && (float) $data['lieu_leave']['days'] === 1.5
-                && $data['lieu_leave']['entitled'] === 'Entitled: 1 Day & Half Day Leave (1.5 days)';
-        });
+        Http::fake([self::URL => Http::response(['ok' => true], 200)]);
+        Carbon::setTestNow('2026-12-12 22:00:00'); // Saturday night
     }
 
-    public function test_public_holiday_work_dispatches_webhook_with_public_holiday_category(): void
+    private function weekendRequest(array $overrides = []): LateWorkRequest
     {
-        $webhookUrl = 'https://hr.loops.test/webhooks/lieu-leave';
-        Setting::set('lieu_leave_webhook_url', $webhookUrl, 'integrations');
-
-        Http::fake([
-            $webhookUrl => Http::response(['ok' => true], 200),
-        ]);
-
-        $weekday = now()->next(Carbon::WEDNESDAY)->toDateString();
-
-        $this->actingAs($this->staff)->post(route('late-work.store'), [
+        static $n = 0;
+        return LateWorkRequest::create(array_merge([
+            'reference_number' => 'LW-2026-7' . str_pad((string) ++$n, 3, '0', STR_PAD_LEFT),
+            'user_id' => $this->staff->id,
+            'department_id' => $this->dept->id,
+            'department_name' => 'Tech',
+            'hod_id' => $this->hod->id,
             'type' => 'weekend',
-            'dept_id' => $this->dept->id,
-            'date' => $weekday,
-            'is_holiday' => '1',
+            'date' => '2026-12-12',
+            'job_number' => 'JOB-W',
             'start_time' => '09:00',
-            'finish_time' => '18:00',
-            'job_number' => 'JOB-HOL-01',
-            'reason' => 'Poya day support shift',
-        ])->assertRedirect();
+            'finish_time' => '17:00',
+            'lieu' => 'full',
+            'status' => 'approved',
+            'decided_by' => $this->hod->id,
+            'decided_at' => '2026-12-11 12:00:00',
+        ], $overrides));
+    }
 
-        $holReq = LateWorkRequest::where('job_number', 'JOB-HOL-01')->firstOrFail();
-        $this->actingAs($this->hod)->post(route('late-work.approve', $holReq))->assertRedirect();
+    private function clocked(string $in, string $out, string $date = '12/12/2026'): void
+    {
+        $this->postJson('/api/attendance-webhook', ['event' => 'punch.received', 'data' => [[
+            'user_id' => 'EMP-042', 'employee_name' => 'Developer Staff', 'date' => $date, 'pr_ab' => 'Pr',
+            'in' => $in, 'out' => $out, 'in_2' => '00:00', 'out_2' => '00:00',
+        ]]])->assertOk();
+    }
 
-        Http::assertSent(function ($request) use ($holReq) {
-            $data = $request->data();
-            return $data['reference_number'] === $holReq->reference_number
-                && $data['work']['work_category'] === 'public_holiday'
-                && $data['work']['is_public_holiday'] === true
-                && $data['lieu_leave']['entitled'] === 'Entitled: Full Day Leave (1.0 day)';
-        });
+    public static function fingerprintHours(): array
+    {
+        return [
+            'worked less than the requested 8h' => ['09:00', '14:00', 'half', 0.5, 5.0],
+            '7h 59m is still a half day' => ['09:00', '16:59', 'half', 0.5, 7.98],
+            'exactly 8h' => ['09:00', '17:00', 'full', 1.0, 8.0],
+            'extra hours are capped at the approved 8h' => ['08:00', '20:30', 'full', 1.0, 8.0],
+        ];
+    }
+
+    #[\PHPUnit\Framework\Attributes\DataProvider('fingerprintHours')]
+    public function test_lieu_leave_count_uses_actual_fingerprint_hours(string $in, string $out, string $code, float $days, float $hours): void
+    {
+        $this->fakeHr();
+        $req = $this->weekendRequest(['status' => 'pending', 'decided_by' => null, 'decided_at' => null]);
+        $this->actingAs($this->hod)->post(route('late-work.approve', $req))->assertRedirect();
+        Http::assertNothingSent(); // no fingerprints yet
+
+        Carbon::setTestNow('2026-12-13 06:05:00');
+        $this->clocked($in, $out);
+        $this->clocked($in, $out);
+
+        Http::assertSentCount(1);
+        Http::assertSent(fn ($r) => $r->hasHeader('X-Webhook-Event', 'lieu_leave.entitled')
+            && $r->header('X-Webhook-Signature')[0] === hash_hmac('sha256', $r->body(), 'lieu-secret-123')
+            && $r['reference_number'] === $req->reference_number
+            && $r['employee']['employee_number'] === 'EMP-042'
+            && $r['approval']['approved_by'] === $this->hod->name
+            && (float) $r['lieu_leave_count'] === $days
+            && $r['lieu_leave']['code'] === $code
+            && (float) $r['work']['duration_hours'] === $hours
+            && $r['work']['duration_source'] === 'fingerprint');
+        $this->assertSame($days, $req->fresh()->counted_lieu_days);
+    }
+
+    public function test_early_clock_out_waits_for_the_day_to_end_and_under_4h_sends_nothing(): void
+    {
+        $this->fakeHr();
+        Carbon::setTestNow('2026-12-12 13:30:00');
+        $this->weekendRequest();
+        $this->clocked('09:00', '13:30'); // lunch
+        Http::assertNothingSent();
+
+        $this->clocked('09:00', '12:00');
+        Carbon::setTestNow('2026-12-13 06:05:00');
+        $this->artisan('late-work:send-report-times')->assertSuccessful();
+        Http::assertNothingSent();
+    }
+
+    public function test_two_shifts_in_one_day_share_one_count_and_one_cap(): void
+    {
+        $this->fakeHr();
+        $morning = $this->weekendRequest(['start_time' => '09:00', 'finish_time' => '13:00', 'lieu' => 'half']);
+        $afternoon = $this->weekendRequest([
+            'start_time' => '14:00', 'finish_time' => '18:00', 'lieu' => 'half',
+            'status' => 'pending', 'decided_by' => null, 'decided_at' => null,
+        ]);
+        $this->clocked('09:00', '18:30');
+        Http::assertSentCount(1);
+        Http::assertSent(fn ($r) => (float) $r['lieu_leave_count'] === 0.5 && $r['work']['worked_duration_hours'] === 9.5);
+
+        // Approving the second shift lifts the day's cap to 8h: one correction, not a second entitlement
+        $this->actingAs($this->hod)->post(route('late-work.approve', $afternoon))->assertRedirect();
+        Http::assertSentCount(2);
+        Http::assertSent(fn ($r) => $r['event'] === 'lieu_leave.updated'
+            && $r['reference_number'] === $morning->reference_number
+            && (float) $r['lieu_leave_count'] === 1.0);
+
+        $this->actingAs($this->itAdmin)->get(route('late-work.index', ['tab' => 'log', 'month' => '2026-12']))
+            ->assertOk()
+            ->assertViewHas('stats', fn ($stats) => $stats['lieuDays'] === 1.0)
+            ->assertSee('capped at approved');
+    }
+
+    public function test_overlapping_requests_do_not_raise_the_cap(): void
+    {
+        $this->fakeHr();
+        $this->weekendRequest();
+        $this->weekendRequest(['job_number' => 'JOB-W2']);
+        $this->clocked('09:00', '22:00');
+        Http::assertSentCount(1);
+        Http::assertSent(fn ($r) => (float) $r['lieu_leave_count'] === 1.0);
+    }
+
+    public function test_entitlement_lowered_by_an_admin_is_respected(): void
+    {
+        $this->fakeHr();
+        $this->weekendRequest(['lieu' => 'half']);
+        $this->clocked('09:00', '18:00');
+        Http::assertSent(fn ($r) => (float) $r['lieu_leave_count'] === 0.5);
+    }
+
+    public function test_previously_sent_entitlement_is_corrected_down_to_zero(): void
+    {
+        $this->fakeHr();
+        $this->weekendRequest(['lieu_webhook_key' => 'full']); // sent on approval before this change
+        Carbon::setTestNow('2026-12-13 06:05:00');
+        $this->clocked('09:00', '11:00');
+        Http::assertSent(fn ($r) => $r['event'] === 'lieu_leave.updated' && (float) $r['lieu_leave_count'] === 0.0);
+    }
+
+    public function test_work_from_home_sends_requested_hours_on_approval(): void
+    {
+        $this->fakeHr();
+        $req = $this->weekendRequest(['is_wfh' => true, 'status' => 'pending']);
+        $this->actingAs($this->hod)->post(route('late-work.approve', $req))->assertRedirect();
+        Http::assertSent(fn ($r) => (float) $r['lieu_leave_count'] === 1.0 && $r['work']['duration_source'] === 'requested_hours');
+    }
+
+    public function test_late_approval_still_sends_and_public_holiday_is_categorised(): void
+    {
+        $this->fakeHr();
+        Carbon::setTestNow('2026-12-18 10:00:00');
+        $req = $this->weekendRequest(['date' => '2026-12-02', 'is_holiday' => true, 'status' => 'pending', 'decided_at' => null]);
+        $this->clocked('09:00', '18:00', '02/12/2026');
+        Http::assertNothingSent();
+        $this->actingAs($this->hod)->post(route('late-work.approve', $req))->assertRedirect();
+        Http::assertSent(fn ($r) => $r['work']['work_category'] === 'public_holiday' && (float) $r['lieu_leave_count'] === 1.0);
     }
 
     public function test_regular_weekday_late_work_and_under_4h_weekend_do_not_dispatch_lieu_webhook(): void
@@ -265,6 +298,19 @@ class LieuLeaveWebhookTest extends TestCase
             'decided_by' => $this->hod->id,
             'decided_at' => now(),
         ]);
+
+        // Nothing to send until the fingerprints are in
+        $this->actingAs($this->itAdmin)
+            ->post(route('late-work.send-lieu-webhook', $req))
+            ->assertSessionHas('error');
+        \App\Models\AttendanceLog::create([
+            'crm_user_id' => $this->staff->id,
+            'attendance_user_id' => 'EMP-042',
+            'attendance_date' => $req->date->toDateString(),
+            'clock_in' => '09:00',
+            'clock_out' => '18:00',
+        ]);
+        Carbon::setTestNow($req->date->copy()->setTime(20, 0));
 
         $this->actingAs($this->staff)
             ->post(route('late-work.send-lieu-webhook', $req))

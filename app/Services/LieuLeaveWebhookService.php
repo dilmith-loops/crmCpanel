@@ -2,6 +2,7 @@
 
 namespace App\Services;
 
+use App\Models\AttendanceLog;
 use App\Models\LateWorkRequest;
 use App\Services\Concerns\DispatchesSignedWebhook;
 use Illuminate\Support\Facades\Log;
@@ -40,8 +41,7 @@ class LieuLeaveWebhookService
     public function isEligible(LateWorkRequest $lateWorkRequest): bool
     {
         return $lateWorkRequest->isWeekendOrHolidayWork()
-            && !empty($lateWorkRequest->lieu)
-            && $lateWorkRequest->lieu_days > 0
+            && !empty($lateWorkRequest->actual_lieu['code'])
             && $lateWorkRequest->status === 'approved';
     }
 
@@ -54,6 +54,12 @@ class LieuLeaveWebhookService
     {
         $lateWorkRequest->loadMissing(['user', 'department', 'hod', 'decidedBy']);
 
+        // Only test pings can get here before the actual hours are known.
+        $counted = $lateWorkRequest->actual_lieu
+            ?? ['code' => $lateWorkRequest->lieu, 'hours' => $lateWorkRequest->calculated_duration_hours, 'worked_hours' => null, 'source' => 'requested_hours'];
+        $entitlement = new LateWorkRequest(['lieu' => $counted['code']]);
+        $log = $lateWorkRequest->is_wfh ? null : $lateWorkRequest->matched_attendance_log;
+
         $isPublicHoliday = (bool) $lateWorkRequest->is_holiday;
         $isWeekend = $lateWorkRequest->date
             ? $lateWorkRequest->date->isWeekend()
@@ -64,14 +70,7 @@ class LieuLeaveWebhookService
             'sent_at' => now()->toIso8601String(),
             'request_id' => $lateWorkRequest->id,
             'reference_number' => $lateWorkRequest->reference_number,
-            'employee' => [
-                'id' => $lateWorkRequest->user?->id,
-                'employee_number' => $lateWorkRequest->user?->employee_number,
-                'name' => $lateWorkRequest->user?->name,
-                'email' => $lateWorkRequest->user?->email,
-                'department' => $lateWorkRequest->department_name
-                    ?: ($lateWorkRequest->department?->name ?? $lateWorkRequest->user?->department),
-            ],
+            'employee' => $this->employeePayload($lateWorkRequest),
             'work' => [
                 'type' => $lateWorkRequest->type,
                 'work_category' => $isPublicHoliday ? 'public_holiday' : 'weekend',
@@ -81,22 +80,139 @@ class LieuLeaveWebhookService
                 'date' => $lateWorkRequest->date?->toDateString(),
                 'start_time' => $lateWorkRequest->start_time ? substr($lateWorkRequest->start_time, 0, 5) : null,
                 'finish_time' => $lateWorkRequest->finish_time ? substr($lateWorkRequest->finish_time, 0, 5) : null,
-                'duration_hours' => $lateWorkRequest->calculated_duration_hours,
+                'actual_clock_in' => $log?->effective_clock_in,
+                'actual_clock_out' => $this->clockOutForPayload($log),
+                'duration_hours' => $counted['hours'],
+                'worked_duration_hours' => $counted['worked_hours'],
+                'duration_source' => $counted['source'],
+                'requested_duration_hours' => $lateWorkRequest->calculated_duration_hours,
                 'job_number' => $lateWorkRequest->job_number,
                 'reason' => $lateWorkRequest->reason,
             ],
+            'lieu_leave_count' => $entitlement->lieu_days,
             'lieu_leave' => [
-                'code' => $lateWorkRequest->lieu,
-                'days' => $lateWorkRequest->lieu_days,
-                'label' => $lateWorkRequest->lieu_label,
-                'entitled' => $lateWorkRequest->lieu_entitled_text,
+                'code' => $entitlement->lieu,
+                'days' => $entitlement->lieu_days,
+                'label' => $entitlement->lieu_label,
+                'entitled' => $entitlement->lieu_entitled_text,
             ],
-            'approval' => [
-                'status' => $lateWorkRequest->status,
-                'approved_by' => $lateWorkRequest->decidedBy?->name,
-                'approved_at' => $lateWorkRequest->decided_at?->toIso8601String(),
-            ],
+            'approval' => $this->approvalPayload($lateWorkRequest),
         ];
+    }
+
+    /**
+     * @return array<string, mixed>
+     */
+    private function employeePayload(LateWorkRequest $lateWorkRequest): array
+    {
+        return [
+            'id' => $lateWorkRequest->user?->id,
+            'employee_number' => $lateWorkRequest->user?->employee_number,
+            'name' => $lateWorkRequest->user?->name,
+            'email' => $lateWorkRequest->user?->email,
+            'department' => $lateWorkRequest->department_name
+                ?: ($lateWorkRequest->department?->name ?? $lateWorkRequest->user?->department),
+        ];
+    }
+
+    /**
+     * @return array<string, mixed>
+     */
+    private function approvalPayload(LateWorkRequest $lateWorkRequest): array
+    {
+        return [
+            'status' => $lateWorkRequest->status,
+            'approved_by' => $lateWorkRequest->decidedBy?->name,
+            'approved_at' => $lateWorkRequest->decided_at?->toIso8601String(),
+        ];
+    }
+
+    /**
+     * Midnight is stored as "24:00" internally; send it as a normal clock time.
+     */
+    private function clockOutForPayload(?AttendanceLog $log): ?string
+    {
+        return $log?->effective_clock_out === '24:00' ? '00:00' : $log?->effective_clock_out;
+    }
+
+    /**
+     * Build the late work recovery payload: who approved it and when to report to work,
+     * calculated from the actual fingerprint clock-out.
+     *
+     * @param array{key: string, label: string, policy: string} $report
+     * @return array<string, mixed>
+     */
+    public function buildRecoveryPayload(LateWorkRequest $lateWorkRequest, array $report, string $event = 'late_work.recovery'): array
+    {
+        $lateWorkRequest->loadMissing(['user', 'department', 'decidedBy']);
+        $log = $lateWorkRequest->matched_attendance_log;
+
+        return [
+            'event' => $event,
+            'sent_at' => now()->toIso8601String(),
+            'request_id' => $lateWorkRequest->id,
+            'reference_number' => $lateWorkRequest->reference_number,
+            'employee' => $this->employeePayload($lateWorkRequest),
+            'work' => [
+                'type' => $lateWorkRequest->type,
+                'date' => $lateWorkRequest->date->toDateString(),
+                'requested_finish_time' => substr((string) $lateWorkRequest->finish_time, 0, 5),
+                'actual_clock_in' => $log?->effective_clock_in,
+                'actual_clock_out' => $this->clockOutForPayload($log),
+                'job_number' => $lateWorkRequest->job_number,
+                'reason' => $lateWorkRequest->reason,
+            ],
+            'late_work_recovery' => [
+                'approved_by' => $lateWorkRequest->decidedBy?->name,
+                // Null when the recovery is a half or full day off rather than a later start.
+                'time_to_report' => match ($report['key']) {
+                    'normal' => '09:00',
+                    '10am' => '10:00',
+                    '11am' => '11:00',
+                    default => null,
+                },
+                'reporting_date' => LateWorkReportTimeService::reportingDate($lateWorkRequest->date)->toDateString(),
+                'code' => $report['key'],
+                'label' => $report['label'],
+                'policy' => $report['policy'],
+            ],
+            'approval' => $this->approvalPayload($lateWorkRequest),
+        ];
+    }
+
+    /**
+     * Send an approved weekday late work request to the HR webhook as a late work recovery.
+     *
+     * @return array<string, mixed>
+     */
+    public function sendRecovery(LateWorkRequest $lateWorkRequest, string $event = 'late_work.recovery', ?string $customUrl = null): array
+    {
+        $url = $customUrl ?: $this->getWebhookUrl();
+        $report = $lateWorkRequest->actual_next_day_report;
+
+        // A normal start is only sent to correct a recovery HR already has.
+        $isRecovery = $report && ($report['key'] !== 'normal' || $event === 'late_work.recovery_updated');
+
+        if (empty($url) || $lateWorkRequest->status !== 'approved' || !$isRecovery) {
+            return [
+                'success' => false,
+                'status' => null,
+                'message' => empty($url)
+                    ? 'LIEU_LEAVE_WEBHOOK_URL is not configured.'
+                    : 'Request is not approved weekday late work with fingerprints that earn a late start or time off.',
+                'payload' => null,
+            ];
+        }
+
+        return $this->postSignedWebhook(
+            $url,
+            $this->buildRecoveryPayload($lateWorkRequest, $report, $event),
+            $event,
+            $this->getWebhookSecret(),
+            'LoopsCRM-LieuLeaveWebhook/1.0',
+            'Late work recovery webhook',
+            ['reference_number' => $lateWorkRequest->reference_number, 'recovery' => $report['key']]
+        );
     }
 
     /**
@@ -118,11 +234,14 @@ class LieuLeaveWebhookService
             ];
         }
 
-        if (!$this->isEligible($lateWorkRequest)) {
+        // A correction may bring the entitlement down to zero.
+        $isCorrection = $event === 'lieu_leave.updated' && $lateWorkRequest->status === 'approved' && $lateWorkRequest->actual_lieu;
+
+        if (!$isCorrection && !$this->isEligible($lateWorkRequest)) {
             return [
                 'success' => false,
                 'status' => null,
-                'message' => 'Request is not an approved weekend/public holiday shift with lieu leave entitlement.',
+                'message' => 'Request is not an approved weekend/public holiday shift with at least 4 fingerprint hours recorded.',
                 'payload' => null,
             ];
         }
@@ -214,6 +333,7 @@ class LieuLeaveWebhookService
                 'job_number' => 'LOOPS/2026/0001',
                 'reason' => 'Sample weekend deployment support',
             ],
+            'lieu_leave_count' => 1.0,
             'lieu_leave' => [
                 'code' => 'full',
                 'days' => 1.0,

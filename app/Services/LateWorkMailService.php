@@ -4,10 +4,12 @@ namespace App\Services;
 
 use App\Mail\LateWorkApprovedHRNotificationMail;
 use App\Mail\LateWorkDecisionUserMail;
+use App\Mail\LateWorkReportTimeUserMail;
 use App\Mail\LateWorkSubmittedHODMail;
 use App\Mail\LateWorkSubmittedUserConfirmationMail;
 use App\Models\LateWorkRequest;
 use App\Models\User;
+use Carbon\Carbon;
 use Illuminate\Support\Facades\Log;
 use Illuminate\Support\Facades\Mail;
 
@@ -111,6 +113,29 @@ class LateWorkMailService
                 'status' => $request->status,
                 'trace' => $e->getTraceAsString(),
             ]);
+        }
+    }
+
+    /**
+     * Send staff their next-day reporting time based on the actual clock-out.
+     *
+     * @param array{key: string, label: string, policy: string} $report
+     */
+    public static function sendReportTimeEmail(LateWorkRequest $request, array $report, Carbon $reportingDate, bool $isUpdate = false): bool
+    {
+        $email = $request->user?->email;
+        if (empty($email) || !filter_var($email, FILTER_VALIDATE_EMAIL)) {
+            return false;
+        }
+
+        try {
+            self::getMailer()->to($email)->send(new LateWorkReportTimeUserMail($request, $report, $reportingDate, $isUpdate));
+            return true;
+        } catch (\Throwable $e) {
+            Log::error('LateWorkMailService::sendReportTimeEmail failed: ' . $e->getMessage(), [
+                'request_id' => $request->id,
+            ]);
+            return false;
         }
     }
 }

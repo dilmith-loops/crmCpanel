@@ -624,7 +624,7 @@ class AttendanceWebhookTest extends TestCase
         Http::assertSent(function ($request) {
             return str_contains($request->url(), '/atthub/api/attendance')
                 && ($request['from'] ?? null) === '2026-10-15'
-                && ($request['to'] ?? null) === '2026-10-15';
+                && ($request['to'] ?? null) === '2026-10-16'; // includes after-midnight clock-outs
         });
 
         $att = $req->fresh()->attendance_verification;

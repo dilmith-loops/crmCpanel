@@ -18,7 +18,7 @@ class SendLieuLeaveWebhookCommand extends Command
     /**
      * @var string
      */
-    protected $description = 'Test or trigger the Lieu Leave webhook for an approved weekend or public holiday request';
+    protected $description = 'Test or trigger the Lieu Leave webhook for an approved request (weekday late work is sent as a late work recovery)';
 
     /**
      * Execute the console command.
@@ -53,7 +53,9 @@ class SendLieuLeaveWebhookCommand extends Command
                 return Command::FAILURE;
             }
 
-            $result = $webhookService->send($lateWork, 'lieu_leave.entitled', $activeUrl);
+            $result = $webhookService->isEligible($lateWork)
+                ? $webhookService->send($lateWork, 'lieu_leave.entitled', $activeUrl)
+                : $webhookService->sendRecovery($lateWork, 'late_work.recovery', $activeUrl);
         } else {
             $result = $webhookService->sendTest($activeUrl);
         }

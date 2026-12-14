@@ -37,6 +37,12 @@ class LateWorkRequest extends Model
         'reappealed_at',
         'reappeal_count',
         'is_after_3pm',
+        'report_notified_key',
+        'report_notified_at',
+        'recovery_webhook_key',
+        'recovery_webhook_at',
+        'lieu_webhook_key',
+        'lieu_webhook_at',
     ];
 
     protected $casts = [
@@ -49,7 +55,25 @@ class LateWorkRequest extends Model
         'decided_at' => 'datetime',
         'reappealed_at' => 'datetime',
         'reappeal_count' => 'integer',
+        'report_notified_at' => 'datetime',
+        'recovery_webhook_at' => 'datetime',
+        'lieu_webhook_at' => 'datetime',
     ];
+
+    protected static function booted(): void
+    {
+        // A request moved to another person or night needs a fresh email and recovery webhook.
+        static::updating(function (self $request) {
+            if ($request->isDirty(['user_id', 'date', 'type'])) {
+                $request->report_notified_key = null;
+                $request->report_notified_at = null;
+                $request->recovery_webhook_key = null;
+                $request->recovery_webhook_at = null;
+                $request->lieu_webhook_key = null;
+                $request->lieu_webhook_at = null;
+            }
+        });
+    }
 
     /**
      * Transient preloaded attendance log to avoid N+1 queries.
@@ -240,6 +264,137 @@ class LateWorkRequest extends Model
     }
 
     /**
+     * Next-day reporting policy applied to the actual clock-out instead of the requested
+     * finish time, whether or not they left early. Null unless this is weekday late work
+     * with both in and out punches.
+     *
+     * @return array{key: string, label: string, policy: string}|null
+     */
+    public function getActualNextDayReportAttribute(): ?array
+    {
+        if ($this->type !== 'late' || !($minutes = $this->actualPunchMinutes())) {
+            return null;
+        }
+
+        // Punches are 24-hour, so a same-day 10:00 is morning, not the form's "10 PM" shorthand.
+        return self::calculateNextDayReport(
+            $minutes[1] < 12 * 60 ? null : $this->matched_attendance_log->effective_clock_out
+        );
+    }
+
+    /**
+     * Lieu leave earned from the actual fingerprint hours (first in to last out, breaks
+     * included), capped at what was approved for the day. Work from home has no
+     * fingerprints, so it keeps the approved entitlement.
+     *
+     * @return array{code: string|null, hours: float|null, worked_hours: float|null, source: string}|null null until the hours are known
+     */
+    public function getActualLieuAttribute(): ?array
+    {
+        if ($this->type !== 'weekend' && !($this->is_holiday && $this->lieu)) {
+            return null;
+        }
+
+        if ($this->is_wfh) {
+            return ['code' => $this->lieu, 'hours' => $this->calculated_duration_hours, 'worked_hours' => null, 'source' => 'requested_hours'];
+        }
+
+        if (!($minutes = $this->actualPunchMinutes())) {
+            return null;
+        }
+
+        $worked = round(($minutes[1] - $minutes[0]) / 60, 2);
+
+        // Requests on the same day share one set of punches, so they share one cap too.
+        $sameDay = self::where('user_id', $this->user_id)
+            ->whereKeyNot($this->id)
+            ->where('status', 'approved')
+            ->where('type', 'weekend')
+            ->where('is_wfh', false)
+            ->whereDate('date', $this->date->format('Y-m-d'))
+            ->get();
+        $approved = self::combinedApprovedHours($sameDay->push($this));
+
+        $hours = $approved === null ? $worked : min($worked, $approved);
+        $code = self::calculateLieuFromDuration($hours);
+
+        // A lone request also respects an entitlement an admin set lower than its hours.
+        if ($sameDay->count() === 1 && self::lieuDaysFor($this->lieu) < self::lieuDaysFor($code)) {
+            $code = $this->lieu;
+        }
+
+        return ['code' => $code, 'hours' => $hours, 'worked_hours' => $worked, 'source' => 'fingerprint'];
+    }
+
+    /**
+     * Total approved hours across requests, counting overlapping times once.
+     *
+     * @param iterable<self> $requests
+     */
+    protected static function combinedApprovedHours(iterable $requests): ?float
+    {
+        $spans = [];
+        foreach ($requests as $request) {
+            $hours = $request->calculated_duration_hours;
+            $start = $request->start_time ? self::parseClockTimeMinutes($request->start_time) : null;
+            if ($hours !== null && $start !== null) {
+                $spans[] = [$start, $start + (int) round($hours * 60)];
+            }
+        }
+        if (!$spans) {
+            return null;
+        }
+
+        sort($spans);
+        $total = 0;
+        $coveredTo = 0;
+        foreach ($spans as [$start, $end]) {
+            $total += max(0, $end - max($start, $coveredTo));
+            $coveredTo = max($coveredTo, $end);
+        }
+
+        return round($total / 60, 2);
+    }
+
+    /**
+     * Lieu days for totals: actual fingerprint hours once known, otherwise the requested estimate.
+     */
+    public function getCountedLieuDaysAttribute(): float
+    {
+        $actual = $this->actual_lieu;
+
+        return $actual ? self::lieuDaysFor($actual['code']) : $this->lieu_days;
+    }
+
+    /**
+     * Actual first-in and last-out as minutes from the start of the work date.
+     *
+     * @return array{0: int, 1: int}|null null when either punch is missing or unusable
+     */
+    protected function actualPunchMinutes(): ?array
+    {
+        $log = $this->matched_attendance_log;
+        $in = $log?->effective_clock_in;
+        $out = $log?->effective_clock_out;
+        if (!$in || !$out || !$this->date) {
+            return null;
+        }
+
+        $inMin = self::parseClockTimeMinutes($in);
+        $outMin = self::parseClockTimeMinutes($out, false, $inMin);
+        if ($inMin === null || $outMin === null || $outMin < $inMin) {
+            return null;
+        }
+
+        // An out punch before the day's clock-in reads as next morning; ignore it until then.
+        if ($this->date->copy()->startOfDay()->addMinutes($outMin)->isFuture()) {
+            return null;
+        }
+
+        return [$inMin, $outMin];
+    }
+
+    /**
      * Parse an HH:MM string into minutes from 00:00, optionally handling late-night after-midnight rollovers.
      */
     protected static function parseClockTimeMinutes(string $time, bool $normalizeLateWork12h = false, ?int $referenceInMinutes = null): ?int
@@ -359,7 +514,12 @@ class LateWorkRequest extends Model
      */
     public function getLieuDaysAttribute(): float
     {
-        return match ($this->lieu) {
+        return self::lieuDaysFor($this->lieu);
+    }
+
+    public static function lieuDaysFor(?string $code): float
+    {
+        return match ($code) {
             'half' => 0.5,
             'full' => 1.0,
             'one_and_half' => 1.5,

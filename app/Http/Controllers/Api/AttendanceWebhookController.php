@@ -4,6 +4,7 @@ namespace App\Http\Controllers\Api;
 
 use App\Http\Controllers\Controller;
 use App\Models\AttendanceLog;
+use App\Services\LateWorkReportTimeService;
 use Carbon\Carbon;
 use Illuminate\Http\JsonResponse;
 use Illuminate\Http\Request;
@@ -69,6 +70,7 @@ class AttendanceWebhookController extends Controller
         $processed = 0;
         $skipped = 0;
         $matchedUsers = 0;
+        $workDates = [];
 
         foreach ($records as $row) {
             if (!is_array($row)) {
@@ -85,9 +87,14 @@ class AttendanceWebhookController extends Controller
             if ($log->crm_user_id) {
                 $matchedUsers++;
             }
+            $workDates[] = (string) $log->attendance_date;
 
             $processed++;
         }
+
+        // Email reporting times for these punches, plus any earlier night still waiting to be sent
+        $reportTimes = app(LateWorkReportTimeService::class);
+        $reportTimes->processDates([...$workDates, ...$reportTimes->pendingDates()]);
 
         Log::info('Attendance webhook processed', [
             'event' => $event,
