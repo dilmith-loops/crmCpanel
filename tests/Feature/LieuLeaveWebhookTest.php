@@ -357,4 +357,64 @@ class LieuLeaveWebhookTest extends TestCase
 
         Http::assertNothingSent();
     }
+
+    public function test_hod_is_warned_and_email_shows_actual_times_when_hours_fall_short(): void
+    {
+        $this->fakeHr();
+        $this->staff->update(['name' => "Dev O'Staff"]);
+        $req = $this->weekendRequest(['status' => 'pending', 'decided_by' => null, 'decided_at' => null]);
+        Carbon::setTestNow('2026-12-13 10:00:00');
+        $this->clocked('09:00', '14:01');
+
+        $this->actingAs($this->hod)->get(route('late-work.index', ['tab' => 'approve']))
+            ->assertOk()
+            ->assertSee('Employee did not complete the requested hours')
+            ->assertSee('9:00 AM – 2:01 PM')
+            ->assertSee('2h 59m short')
+            ->assertSee('instead of Full day (1.0)')
+            ->assertSee('Approve anyway?', false);
+
+        // The HOD can still approve; leave follows the actual hours
+        $this->actingAs($this->hod)->post(route('late-work.approve', $req))->assertRedirect();
+        Mail::assertSent(\App\Mail\LateWorkDecisionUserMail::class, function ($mail) {
+            $mail->assertSeeInHtml('9:00 AM – 2:01 PM (5h 1m)');
+            $mail->assertSeeInHtml('2h 59m short of the 8h requested');
+            $mail->assertSeeInHtml('Lieu Leave (Half day (0.5))');
+            $mail->assertDontSeeInHtml('Full day');
+            return true;
+        });
+        $hrMail = new \App\Mail\LateWorkApprovedHRNotificationMail($req->fresh());
+        $hrMail->assertSeeInHtml('9:00 AM – 2:01 PM (5h 1m)');
+        $hrMail->assertSeeInHtml('Half day (0.5)');
+        Http::assertSent(fn ($r) => (float) $r['lieu_leave_count'] === 0.5);
+    }
+
+    public function test_no_warning_when_hours_are_met_or_not_known_yet(): void
+    {
+        $this->fakeHr();
+        Carbon::setTestNow('2026-12-12 13:30:00');
+        $req = $this->weekendRequest(['status' => 'pending']);
+        $this->assertNull($req->hours_shortfall);
+        $mail = new \App\Mail\LateWorkDecisionUserMail($this->weekendRequest());
+        $mail->assertSeeInHtml('Not recorded yet');
+        $mail->assertSeeInHtml('to be confirmed from fingerprint times');
+
+        $this->clocked('09:00', '13:00'); // lunch, day not over
+        $this->assertNull($req->fresh()->hours_shortfall);
+
+        Carbon::setTestNow('2026-12-12 17:30:00');
+        $this->clocked('09:00', '17:00');
+        $this->assertNull($req->fresh()->hours_shortfall);
+        $this->actingAs($this->hod)->get(route('late-work.index', ['tab' => 'approve']))
+            ->assertOk()->assertDontSee('did not complete the requested hours');
+    }
+
+    public function test_email_says_none_when_under_four_hours_were_worked(): void
+    {
+        $this->fakeHr();
+        Carbon::setTestNow('2026-12-13 10:00:00');
+        $this->clocked('09:00', '11:30');
+        $mail = new \App\Mail\LateWorkDecisionUserMail($this->weekendRequest());
+        $mail->assertSeeInHtml('Lieu Leave (None - under 4 hours counted)');
+    }
 }

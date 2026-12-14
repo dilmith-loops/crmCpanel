@@ -63,6 +63,7 @@
                             @endif
                         </td>
                     </tr>
+                    @include('emails.late-work.partials.actual-hours-row')
                     <tr>
                         <td style="padding: 6px 0; font-size: 12px; font-weight: 700; color: #5d6375; text-transform: uppercase; vertical-align: top;">Job</td>
                         <td style="padding: 6px 0; font-size: 13px; color: #1a1e2c; vertical-align: top;">
@@ -106,7 +107,7 @@
                     <tr>
                         <td style="padding: 6px 0; font-size: 12px; font-weight: 700; color: #5d6375; text-transform: uppercase;">Lieu Leave</td>
                         <td style="padding: 6px 0; font-size: 14px; font-weight: 600; color: #1a1e2c;">
-                            {{ $req->lieu ? $req->lieu_label : 'None' }}
+                            {{ $req->lieu_email_text ?? 'None' }}
                         </td>
                     </tr>
                     @if($req->type !== 'weekend' && $req->next_day)

@@ -1404,13 +1404,16 @@
                             </div>
                         @endif
 
+                        @include('late-work.partials.hours-shortfall', ['lateWorkRequest' => $r])
+
                         <!-- Approval Actions Form -->
                         <div class="pt-2 flex flex-col sm:flex-row items-stretch sm:items-center gap-2" x-data="{ note: '' }">
                             <input type="text" x-model="note" placeholder="Add optional note for the employee…" maxlength="200"
                                    class="flex-1 bg-[#F4F5F8] border border-[#D9DCE5] rounded-lg px-3 py-2 text-xs text-[#1A1E2C] focus:outline-none focus:ring-2 focus:ring-[#B86A00]">
 
                             <div class="flex items-center gap-2">
-                                <form action="{{ route('late-work.approve', $r) }}" method="POST" class="inline">
+                                <form action="{{ route('late-work.approve', $r) }}" method="POST" class="inline"
+                                      @if($short = $r->hours_shortfall) onsubmit="return confirm({{ Js::from("{$r->user?->name} did not complete the requested hours.\n\nRequested: {$short['requested']}\nActual: {$short['clock_in']} - {$short['clock_out']} ({$short['worked']})\nShort by: {$short['short_by']}\n\nLieu leave will be: {$short['lieu']}\n\nApprove anyway?") }})" @endif>
                                     @csrf
                                     <input type="hidden" name="note" :value="note">
                                     <button type="submit" class="bg-emerald-600 hover:bg-emerald-700 text-white font-bold text-xs px-4 py-2 rounded-lg transition shadow-sm flex items-center gap-1.5">
@@ -1732,6 +1735,7 @@
 
                         <!-- Footer: Decisions or Quick Actions -->
                         @if($r->status === 'pending' && $r->canApprove($user))
+                            @include('late-work.partials.hours-shortfall', ['lateWorkRequest' => $r])
                             @if(!empty($r->reappeal_notes))
                                 <div class="bg-amber-50 border border-amber-200 rounded-lg p-2.5 text-xs text-amber-900 space-y-1 mb-2">
                                     <div class="font-bold flex items-center gap-1 text-amber-950">
@@ -1750,7 +1754,8 @@
                                     <span>Pending your approval</span>
                                 </div>
                                 <div class="flex items-center gap-2">
-                                    <form action="{{ route('late-work.approve', $r) }}" method="POST" class="inline">
+                                    <form action="{{ route('late-work.approve', $r) }}" method="POST" class="inline"
+                                      @if($short = $r->hours_shortfall) onsubmit="return confirm({{ Js::from("{$r->user?->name} did not complete the requested hours.\n\nRequested: {$short['requested']}\nActual: {$short['clock_in']} - {$short['clock_out']} ({$short['worked']})\nShort by: {$short['short_by']}\n\nLieu leave will be: {$short['lieu']}\n\nApprove anyway?") }})" @endif>
                                         @csrf
                                         <button type="submit" class="bg-emerald-600 hover:bg-emerald-700 text-white font-bold text-xs px-3.5 py-1.5 rounded-lg transition shadow-sm flex items-center gap-1">
                                             <i class="fas fa-check"></i> Approve
@@ -1999,13 +2004,15 @@
                         @endif
 
                         @if($r->status === 'pending' && $r->canApprove($user))
+                            @include('late-work.partials.hours-shortfall', ['lateWorkRequest' => $r])
                             <div class="pt-2 border-t border-[#D9DCE5] flex flex-col sm:flex-row items-stretch sm:items-center justify-between gap-2">
                                 <div class="flex items-center gap-1.5 text-xs text-[#B86A00] font-semibold">
                                     <i class="fas fa-clock"></i>
                                     <span>Pending approval</span>
                                 </div>
                                 <div class="flex items-center gap-2">
-                                    <form action="{{ route('late-work.approve', $r) }}" method="POST" class="inline">
+                                    <form action="{{ route('late-work.approve', $r) }}" method="POST" class="inline"
+                                      @if($short = $r->hours_shortfall) onsubmit="return confirm({{ Js::from("{$r->user?->name} did not complete the requested hours.\n\nRequested: {$short['requested']}\nActual: {$short['clock_in']} - {$short['clock_out']} ({$short['worked']})\nShort by: {$short['short_by']}\n\nLieu leave will be: {$short['lieu']}\n\nApprove anyway?") }})" @endif>
                                         @csrf
                                         <button type="submit" class="bg-emerald-600 hover:bg-emerald-700 text-white font-bold text-xs px-3.5 py-1.5 rounded-lg transition shadow-sm flex items-center gap-1 cursor-pointer">
                                             <i class="fas fa-check"></i> Approve

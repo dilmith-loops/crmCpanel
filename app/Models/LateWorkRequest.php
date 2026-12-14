@@ -2,6 +2,7 @@
 
 namespace App\Models;
 
+use App\Services\LateWorkReportTimeService;
 use Carbon\Carbon;
 use Illuminate\Database\Eloquent\Factories\HasFactory;
 use Illuminate\Database\Eloquent\Model;
@@ -305,7 +306,7 @@ class LateWorkRequest extends Model
      * included), capped at what was approved for the day. Work from home has no
      * fingerprints, so it keeps the approved entitlement.
      *
-     * @return array{code: string|null, hours: float|null, worked_hours: float|null, source: string}|null null until the hours are known
+     * @return array{code: string|null, hours: float|null, worked_hours: float|null, approved_hours: float|null, source: string}|null null until the hours are known
      */
     public function getActualLieuAttribute(): ?array
     {
@@ -314,7 +315,7 @@ class LateWorkRequest extends Model
         }
 
         if ($this->is_wfh) {
-            return ['code' => $this->lieu, 'hours' => $this->calculated_duration_hours, 'worked_hours' => null, 'source' => 'requested_hours'];
+            return ['code' => $this->lieu, 'hours' => $this->calculated_duration_hours, 'worked_hours' => null, 'approved_hours' => $this->calculated_duration_hours, 'source' => 'requested_hours'];
         }
 
         if (!($minutes = $this->actualPunchMinutes())) {
@@ -341,7 +342,76 @@ class LateWorkRequest extends Model
             $code = $this->lieu;
         }
 
-        return ['code' => $code, 'hours' => $hours, 'worked_hours' => $worked, 'source' => 'fingerprint'];
+        return ['code' => $code, 'hours' => $hours, 'worked_hours' => $worked, 'approved_hours' => $approved, 'source' => 'fingerprint'];
+    }
+
+    /**
+     * actual_lieu from fingerprints, once the shift's punches are final. Null while someone
+     * may still be at work or on a break, and for work from home.
+     *
+     * @return array<string, mixed>|null
+     */
+    public function getSettledLieuAttribute(): ?array
+    {
+        $actual = $this->actual_lieu;
+        if (!$actual || $actual['source'] !== 'fingerprint') {
+            return null;
+        }
+
+        $final = $this->attendance_verification['verified'] === true
+            || now()->gte(LateWorkReportTimeService::shiftOver($this));
+
+        return $final ? $actual : null;
+    }
+
+    /**
+     * Display details when the actual fingerprint hours fall short of those requested.
+     *
+     * @return array<string, string>|null
+     */
+    public function getHoursShortfallAttribute(): ?array
+    {
+        $settled = $this->settled_lieu;
+        if (!$settled || $settled['approved_hours'] === null || $settled['worked_hours'] >= $settled['approved_hours']) {
+            return null;
+        }
+
+        $attendance = $this->attendance_verification;
+
+        return [
+            'clock_in' => $attendance['effective_in'],
+            'clock_out' => $attendance['effective_out'],
+            'worked' => self::formatHours($settled['worked_hours']),
+            'requested' => self::formatHours($settled['approved_hours']),
+            'short_by' => self::formatHours($settled['approved_hours'] - $settled['worked_hours']),
+            'lieu' => self::lieuLabelFor($settled['code']) ?? 'None',
+            'requested_lieu' => $this->lieu_label ?? 'None',
+        ];
+    }
+
+    /**
+     * Lieu leave wording for emails: the actual entitlement, or the requested one marked as pending.
+     */
+    public function getLieuEmailTextAttribute(): ?string
+    {
+        if ($settled = $this->settled_lieu) {
+            return self::lieuLabelFor($settled['code']) ?? 'None - under 4 hours counted';
+        }
+        if (!$this->lieu) {
+            return null;
+        }
+
+        return $this->lieu_label . ($this->is_wfh ? '' : ' - to be confirmed from fingerprint times');
+    }
+
+    /**
+     * Format decimal hours as "7h 59m".
+     */
+    public static function formatHours(float $hours): string
+    {
+        $minutes = (int) round($hours * 60);
+
+        return trim((intdiv($minutes, 60) ? intdiv($minutes, 60) . 'h ' : '') . ($minutes % 60 ? ($minutes % 60) . 'm' : '')) ?: '0m';
     }
 
     /**
@@ -516,14 +586,19 @@ class LateWorkRequest extends Model
      */
     public function getLieuLabelAttribute(): ?string
     {
-        if (!$this->lieu) {
+        return self::lieuLabelFor($this->lieu);
+    }
+
+    public static function lieuLabelFor(?string $code): ?string
+    {
+        if (!$code) {
             return null;
         }
-        return match ($this->lieu) {
+        return match ($code) {
             'half' => 'Half day (0.5)',
             'full' => 'Full day (1.0)',
             'one_and_half' => '1.5 days',
-            default => ucfirst($this->lieu),
+            default => ucfirst($code),
         };
     }
 

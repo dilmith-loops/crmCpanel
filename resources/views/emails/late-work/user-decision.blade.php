@@ -88,6 +88,7 @@
                         </td>
                     </tr>
                     @if($isApproved)
+                    @include('emails.late-work.partials.actual-hours-row')
                     <tr>
                         <td style="padding: 6px 0; font-size: 12px; font-weight: 700; color: #5d6375; text-transform: uppercase;">Approved Allowances</td>
                         <td style="padding: 6px 0; font-size: 13px; color: #1a1e2c;">
@@ -95,7 +96,7 @@
                             @if($req->is_wfh) @php $allowances[] = 'Work from Home (WFH)'; @endphp @endif
                             @if($req->meal) @php $allowances[] = 'Meal Allowance (Rs. 1,000)'; @endphp @endif
                             @if($req->taxi) @php $allowances[] = 'PickMe Ride Home'; @endphp @endif
-                            @if($req->lieu) @php $allowances[] = 'Lieu Leave (' . $req->lieu_label . ')'; @endphp @endif
+                            @if($req->lieu_email_text) @php $allowances[] = 'Lieu Leave (' . $req->lieu_email_text . ')'; @endphp @endif
                             {{ !empty($allowances) ? implode(' · ', $allowances) : 'None' }}
                         </td>
                     </tr>
