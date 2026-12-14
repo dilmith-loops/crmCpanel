@@ -45,6 +45,11 @@ return [
         'webhook_secret' => env('LIEU_LEAVE_WEBHOOK_SECRET'),
     ],
 
+    // Secret the HR system sends when calling /api/hr/entitlements
+    'hr_api' => [
+        'secret' => env('HR_API_SECRET'),
+    ],
+
     'atthub' => [
         'base_url' => env('ATTHUB_BASE_URL', 'https://uat.loopsintegrated.co/atthub/api'),
         'token' => env('ATTHUB_API_TOKEN'),

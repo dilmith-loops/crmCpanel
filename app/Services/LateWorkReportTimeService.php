@@ -118,7 +118,7 @@ class LateWorkReportTimeService
         }
 
         // Out before the requested finish may only be a break: wait until the day is over.
-        if (!$request->is_wfh && !$request->attendance_verification['verified'] && now()->lt($this->shiftOver($request))) {
+        if (!$request->is_wfh && !$request->attendance_verification['verified'] && now()->lt(self::shiftOver($request))) {
             return;
         }
 
@@ -131,7 +131,10 @@ class LateWorkReportTimeService
             $this->webhook->send($request, $isUpdate ? 'lieu_leave.updated' : 'lieu_leave.entitled'));
     }
 
-    private function shiftOver(LateWorkRequest $request): Carbon
+    /**
+     * When a shift's punches are final: 6 AM the next morning.
+     */
+    public static function shiftOver(LateWorkRequest $request): Carbon
     {
         return $request->date->copy()->startOfDay()->addDay()->setHour(AttendanceLog::OVERNIGHT_CUTOFF_HOUR);
     }
@@ -158,7 +161,7 @@ class LateWorkReportTimeService
         }
 
         // Leaving early before 9 PM may only be a dinner break: wait until the night is over.
-        if ($report['key'] === 'normal' && !$request->attendance_verification['verified'] && now()->lt($this->shiftOver($request))) {
+        if ($report['key'] === 'normal' && !$request->attendance_verification['verified'] && now()->lt(self::shiftOver($request))) {
             return false;
         }
 
