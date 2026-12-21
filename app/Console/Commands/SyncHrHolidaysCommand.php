@@ -63,7 +63,8 @@ class SyncHrHolidaysCommand extends Command
                 if (!preg_match('/^\d{4}-\d{2}-\d{2}$/', $date)) {
                     continue;
                 }
-                $name = trim((string) ($item['name'] ?? '')) ?: 'Holiday';
+                // HR stores the name in `title`; accept either key.
+                $name = trim((string) ($item['name'] ?? $item['title'] ?? '')) ?: 'Holiday';
 
                 // The CRM allows one holiday per date; merge names if HR has several.
                 if (isset($byDate[$date])) {

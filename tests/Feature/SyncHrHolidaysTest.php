@@ -75,4 +75,13 @@ class SyncHrHolidaysTest extends TestCase
 
         $this->assertTrue(Holiday::where('date', '2026-12-31')->exists());
     }
+
+    public function test_reads_the_name_from_title_when_hr_sends_that(): void
+    {
+        $this->fakeHr([2026 => [['id' => 3, 'title' => 'Christmas Day', 'date' => '2026-12-25', 'type' => 'Public']]]);
+
+        $this->artisan('hr:sync-holidays', ['--year' => [2026]])->assertSuccessful();
+
+        $this->assertSame('Christmas Day', Holiday::where('date', '2026-12-25')->value('name'));
+    }
 }
