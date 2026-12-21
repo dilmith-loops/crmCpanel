@@ -2056,9 +2056,33 @@
                 <p class="text-xs text-[#5D6375] mt-1 max-w-xl">
                     Configure official public, mercantile, and company holidays month by month. Holidays configured here automatically highlight on the staff Late Work calendar picker.
                 </p>
+                <p class="text-[11px] mt-1 {{ ($hrHolidaySync['ok'] ?? true) ? 'text-[#5D6375]' : 'text-red-600 font-semibold' }}">
+                    <i class="fas fa-rotate mr-1"></i>
+                    @if(!$hrHolidaySync)
+                        Holidays sync from HR every hour. Not synced yet.
+                    @elseif($hrHolidaySync['ok'])
+                        Synced from HR {{ \Carbon\Carbon::parse($hrHolidaySync['at'])->diffForHumans() }}. Syncs every hour.
+                    @else
+                        Last HR sync failed {{ \Carbon\Carbon::parse($hrHolidaySync['at'])->diffForHumans() }}: {{ $hrHolidaySync['message'] }}
+                    @endif
+                </p>
             </div>
             
             <div class="flex flex-wrap items-center gap-2">
+                @php
+                    $hrSyncAt = !empty($hrHolidaySync['at']) ? \Carbon\Carbon::parse($hrHolidaySync['at'])->timezone(config('app.timezone')) : null;
+                @endphp
+                <form action="{{ route('late-work.holidays.sync-hr') }}" method="POST"
+                      onsubmit="const b = this.querySelector('button'); b.disabled = true; b.querySelector('span').textContent = 'Syncing…';">
+                    @csrf
+                    <button type="submit"
+                            title="{{ $hrSyncAt ? 'Last synced ' . $hrSyncAt->format('d M Y, g:i A') . (($hrHolidaySync['ok'] ?? true) ? '' : ' (failed)') : 'Not synced yet' }}. Syncs automatically every hour."
+                            class="px-3.5 py-2.5 rounded-xl border border-[#D9DCE5] bg-[#F4F5F8] hover:bg-[#ECEEF3] text-xs font-bold text-[#1A1E2C] transition flex items-center gap-2 cursor-pointer shadow-xs disabled:opacity-60">
+                        <i class="fas fa-rotate text-[#B86A00]"></i>
+                        <span>Sync from HR</span>
+                    </button>
+                </form>
+
                 <button type="button" @click="openHolidayTypesModal()"
                         class="px-3.5 py-2.5 rounded-xl border border-[#D9DCE5] bg-[#F4F5F8] hover:bg-[#ECEEF3] text-xs font-bold text-[#1A1E2C] transition flex items-center gap-2 cursor-pointer shadow-xs">
                     <i class="fas fa-tags text-[#B86A00]"></i>

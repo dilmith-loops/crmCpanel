@@ -214,6 +214,7 @@ Route::middleware(['auth'])->group(function () {
     Route::post('/late-work/custom-jobs', [LateWorkController::class, 'storeCustomJob'])->name('late-work.custom-jobs.store');
     Route::delete('/late-work/custom-jobs', [LateWorkController::class, 'destroyCustomJob'])->name('late-work.custom-jobs.destroy');
     Route::post('/late-work/holidays', [LateWorkController::class, 'saveHoliday'])->name('late-work.holidays.save');
+    Route::post('/late-work/holidays/sync-hr', [LateWorkController::class, 'syncHrHolidays'])->name('late-work.holidays.sync-hr');
     Route::post('/late-work/holidays/toggle', [LateWorkController::class, 'toggleHoliday'])->name('late-work.holidays.toggle');
     Route::delete('/late-work/holidays/{holiday}', [LateWorkController::class, 'deleteHoliday'])->name('late-work.holidays.delete');
     Route::post('/late-work/holiday-types', [LateWorkController::class, 'saveHolidayType'])->name('late-work.holiday-types.save');

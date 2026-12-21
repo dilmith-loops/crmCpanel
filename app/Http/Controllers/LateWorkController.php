@@ -2,6 +2,7 @@
 
 namespace App\Http\Controllers;
 
+use App\Console\Commands\SyncHrHolidaysCommand;
 use App\Models\AttendanceLog;
 use App\Models\Deal;
 use App\Models\Department;
@@ -22,6 +23,7 @@ use App\Services\LieuLeaveWebhookService;
 use App\Traits\LogsActivity;
 use Carbon\Carbon;
 use Illuminate\Http\Request;
+use Illuminate\Support\Facades\Artisan;
 use Illuminate\Validation\Rule;
 use Symfony\Component\HttpFoundation\StreamedResponse;
 
@@ -246,6 +248,9 @@ class LateWorkController extends Controller
         $canManageManualJobs = $user->canManageManualJobs();
         $holidaysMap = Holiday::getHolidaysMap();
         $holidayTypes = HolidayType::getAllTypes();
+        $hrHolidaySync = $canManageHolidays
+            ? json_decode((string) Setting::get(SyncHrHolidaysCommand::LAST_SYNC_KEY, ''), true)
+            : null;
         // Expense Categories for Petty Cash allowances (Meal allowance & PickMe/Travel)
         $expenseCategories = ExpenseCategory::where('status', 'active')
             ->where('name', '!=', 'IOU')
@@ -315,6 +320,7 @@ class LateWorkController extends Controller
             'canManageManualJobs',
             'holidaysMap',
             'holidayTypes',
+            'hrHolidaySync',
             'expenseCategories',
             'mealCategory',
             'travelCategory',
@@ -1483,6 +1489,22 @@ class LateWorkController extends Controller
     /**
      * Save/Update a holiday (HR Admin & IT Admin).
      */
+    /**
+     * Pull the holiday calendar from the HR system now, instead of waiting for the hourly sync.
+     */
+    public function syncHrHolidays()
+    {
+        if (!auth()->user()->canManageHolidays()) {
+            return back()->with('error', 'Unauthorized. Only HR Admin and IT Admin can manage holidays.');
+        }
+
+        $ok = Artisan::call('hr:sync-holidays') === 0;
+        $message = trim(Artisan::output()) ?: ($ok ? 'HR holiday sync complete.' : 'HR holiday sync failed.');
+
+        return redirect()->route('late-work.index', ['tab' => 'calendar'])
+            ->with($ok ? 'success' : 'error', $message);
+    }
+
     public function saveHoliday(Request $request)
     {
         $user = auth()->user();

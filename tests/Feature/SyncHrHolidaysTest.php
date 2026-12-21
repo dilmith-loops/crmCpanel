@@ -116,4 +116,28 @@ class SyncHrHolidaysTest extends TestCase
         $this->actingAs($staff)->post(route('settings.late-work.sync-holidays'));
         $this->assertCount($calls, Http::recorded(), 'Staff must not be able to start a sync.');
     }
+
+    public function test_sync_from_hr_button_on_the_calendar_tab(): void
+    {
+        $this->fakeHr([2026 => [['id' => 1, 'title' => 'Christmas Day', 'date' => '2026-12-25', 'type' => 'Public']]]);
+        $hrAdmin = \App\Models\User::factory()->create(['role' => 'HR Admin']);
+        $this->assertTrue($hrAdmin->canManageHolidays());
+
+        $this->actingAs($hrAdmin)->get(route('late-work.index', ['tab' => 'calendar']))
+            ->assertOk()->assertSee('Sync from HR')->assertSee('Not synced yet');
+
+        $this->actingAs($hrAdmin)->post(route('late-work.holidays.sync-hr'))
+            ->assertRedirect(route('late-work.index', ['tab' => 'calendar']))
+            ->assertSessionHas('success', fn ($m) => str_contains($m, '1 created'));
+        $this->assertSame('Christmas Day', Holiday::where('date', '2026-12-25')->value('name'));
+
+        $this->actingAs($hrAdmin)->get(route('late-work.index', ['tab' => 'calendar']))
+            ->assertOk()->assertSee('Synced from HR')->assertSee('Last synced 21 Dec 2026, 8:00 AM');
+
+        $staff = \App\Models\User::factory()->create(['role' => 'Staff']);
+        $calls = count(Http::recorded());
+        $this->actingAs($staff)->post(route('late-work.holidays.sync-hr'))->assertSessionHas('error');
+        $this->assertCount($calls, Http::recorded());
+        $this->actingAs($staff)->get(route('late-work.index'))->assertOk()->assertDontSee('Sync from HR');
+    }
 }
