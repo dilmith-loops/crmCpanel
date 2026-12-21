@@ -52,7 +52,7 @@ return [
 
     // HR system (CrewHR) base URL, used to pull the holiday calendar from GET /api/holidays
     'hr' => [
-        'base_url' => env('HR_BASE_URL'),
+        'base_url' => env('HR_BASE_URL', 'https://hrtest.loopsintegrated.com'),
     ],
 
     'atthub' => [
