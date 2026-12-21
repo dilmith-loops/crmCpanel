@@ -18,6 +18,8 @@ class Holiday extends Model
         'name',
         'type',
         'description',
+        'external_source',
+        'external_id',
         'created_by',
     ];
 

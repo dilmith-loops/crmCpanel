@@ -50,6 +50,11 @@ return [
         'secret' => env('HR_API_SECRET'),
     ],
 
+    // HR system (CrewHR) base URL, used to pull the holiday calendar from GET /api/holidays
+    'hr' => [
+        'base_url' => env('HR_BASE_URL'),
+    ],
+
     'atthub' => [
         'base_url' => env('ATTHUB_BASE_URL', 'https://uat.loopsintegrated.co/atthub/api'),
         'token' => env('ATTHUB_API_TOKEN'),
