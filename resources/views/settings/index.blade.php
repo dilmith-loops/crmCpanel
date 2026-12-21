@@ -2095,6 +2095,42 @@
 
                             <button type="submit" class="px-5 py-2.5 bg-brand-blue text-white text-sm font-bold rounded-lg hover:opacity-90 transition">Save</button>
                         </form>
+                        @php
+                            $hrSync = json_decode((string) \App\Models\Setting::get(\App\Console\Commands\SyncHrHolidaysCommand::LAST_SYNC_KEY, ''), true);
+                            $hrSyncAt = !empty($hrSync['at']) ? \Carbon\Carbon::parse($hrSync['at'])->timezone(config('app.timezone')) : null;
+                            $hrHolidayCount = \App\Models\Holiday::where('external_source', \App\Console\Commands\SyncHrHolidaysCommand::SOURCE)->whereYear('date', now()->year)->count();
+                        @endphp
+                        <div class="bg-white rounded-xl shadow-md p-6 space-y-4">
+                            <div class="flex items-start justify-between gap-4">
+                                <div>
+                                    <h3 class="text-lg font-bold text-gray-800">Holiday calendar from HR</h3>
+                                    <p class="text-sm text-gray-500 mt-1">
+                                        Holidays sync from the HR system every hour. HR replaces any CRM holiday on the same date; holidays added only in the CRM are kept.
+                                    </p>
+                                </div>
+                                <form action="{{ route('settings.late-work.sync-holidays') }}" method="POST" class="shrink-0"
+                                    onsubmit="const b = this.querySelector('button'); b.disabled = true; b.querySelector('span').textContent = 'Syncing…';">
+                                    @csrf
+                                    <button type="submit" class="px-4 py-2.5 bg-brand-blue text-white text-sm font-bold rounded-lg hover:opacity-90 transition inline-flex items-center disabled:opacity-60">
+                                        <i class="fas fa-rotate mr-2"></i><span>Sync now</span>
+                                    </button>
+                                </form>
+                            </div>
+                            <dl class="grid grid-cols-1 sm:grid-cols-3 gap-3 text-sm">
+                                <div class="bg-gray-50 rounded-lg p-3">
+                                    <dt class="text-xs font-bold uppercase tracking-wider text-gray-500">Last sync</dt>
+                                    <dd class="mt-1 text-gray-800">{{ $hrSyncAt ? $hrSyncAt->format('d M Y, g:i A') . ' (' . $hrSyncAt->diffForHumans() . ')' : 'Not synced yet' }}</dd>
+                                </div>
+                                <div class="bg-gray-50 rounded-lg p-3">
+                                    <dt class="text-xs font-bold uppercase tracking-wider text-gray-500">Result</dt>
+                                    <dd class="mt-1 {{ $hrSync ? ($hrSync['ok'] ? 'text-emerald-700' : 'text-red-600') : 'text-gray-800' }}">{{ $hrSync['message'] ?? '—' }}</dd>
+                                </div>
+                                <div class="bg-gray-50 rounded-lg p-3">
+                                    <dt class="text-xs font-bold uppercase tracking-wider text-gray-500">HR holidays in {{ now()->year }}</dt>
+                                    <dd class="mt-1 text-gray-800">{{ $hrHolidayCount }}</dd>
+                                </div>
+                            </dl>
+                        </div>
                     </section>
 
                     <section id="section-webhook" class="settings-section space-y-6 hidden">

@@ -326,6 +326,7 @@ Route::middleware(['auth'])->group(function () {
 
             // Late Work Settings
             Route::post('settings/late-work', [SettingController::class, 'updateLateWork'])->name('settings.late-work.update');
+            Route::post('settings/late-work/sync-holidays', [SettingController::class, 'syncHrHolidays'])->name('settings.late-work.sync-holidays');
 
             // Workflow Webhook Settings
             Route::post('settings/webhook', [SettingController::class, 'updateWebhook'])->name('settings.webhook.update');

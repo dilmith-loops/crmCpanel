@@ -84,4 +84,36 @@ class SyncHrHolidaysTest extends TestCase
 
         $this->assertSame('Christmas Day', Holiday::where('date', '2026-12-25')->value('name'));
     }
+
+    public function test_sync_now_button_runs_the_sync_and_shows_the_result(): void
+    {
+        $this->fakeHr([2026 => [['id' => 1, 'title' => 'Christmas Day', 'date' => '2026-12-25', 'type' => 'Public']]]);
+        $admin = \App\Models\User::factory()->create(['role' => 'IT Admin']);
+
+        $this->actingAs($admin)->post(route('settings.late-work.sync-holidays'))
+            ->assertRedirect(route('settings.index', ['section' => 'late-work']))
+            ->assertSessionHas('success', fn ($m) => str_contains($m, '1 created'));
+        $this->assertSame('Christmas Day', Holiday::where('date', '2026-12-25')->value('name'));
+
+        $this->actingAs($admin)->get(route('settings.index', ['section' => 'late-work']))
+            ->assertOk()
+            ->assertSee('Holiday calendar from HR')
+            ->assertSee('21 Dec 2026, 8:00 AM')
+            ->assertSee('1 created');
+    }
+
+    public function test_sync_now_reports_a_failure_and_staff_cannot_use_it(): void
+    {
+        Http::fake(['*' => Http::response(['message' => 'boom'], 500)]);
+        $admin = \App\Models\User::factory()->create(['role' => 'IT Admin']);
+
+        $this->actingAs($admin)->post(route('settings.late-work.sync-holidays'))
+            ->assertSessionHas('error', fn ($m) => str_contains($m, 'HR holidays API call failed'));
+        $this->assertFalse(json_decode(\App\Models\Setting::get('hr_holidays_last_sync'), true)['ok']);
+
+        $staff = \App\Models\User::factory()->create(['role' => 'Staff']);
+        $calls = count(Http::recorded());
+        $this->actingAs($staff)->post(route('settings.late-work.sync-holidays'));
+        $this->assertCount($calls, Http::recorded(), 'Staff must not be able to start a sync.');
+    }
 }

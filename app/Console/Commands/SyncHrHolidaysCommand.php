@@ -4,6 +4,7 @@ namespace App\Console\Commands;
 
 use App\Models\Holiday;
 use App\Models\HolidayType;
+use App\Models\Setting;
 use Carbon\Carbon;
 use Illuminate\Console\Command;
 use Illuminate\Support\Facades\DB;
@@ -21,6 +22,9 @@ class SyncHrHolidaysCommand extends Command
 {
     public const SOURCE = 'hr';
 
+    /** Settings key holding the time and outcome of the last sync, shown in Settings. */
+    public const LAST_SYNC_KEY = 'hr_holidays_last_sync';
+
     protected $signature = 'hr:sync-holidays {--year=* : Year(s) to sync; defaults to this year and next}';
 
     protected $description = 'Sync the holiday calendar from the HR system';
@@ -29,8 +33,7 @@ class SyncHrHolidaysCommand extends Command
     {
         $baseUrl = rtrim((string) config('services.hr.base_url'), '/');
         if ($baseUrl === '') {
-            $this->error('HR_BASE_URL is not configured.');
-            return self::FAILURE;
+            return $this->failSync('HR_BASE_URL is not configured.');
         }
 
         $tz = 'Asia/Colombo';
@@ -49,13 +52,11 @@ class SyncHrHolidaysCommand extends Command
                     ->get("{$baseUrl}/api/holidays", ['year' => $year])
                     ->throw();
             } catch (\Throwable $e) {
-                $this->error("HR holidays API call failed for {$year}: " . $e->getMessage());
-                return self::FAILURE;
+                return $this->failSync("HR holidays API call failed for {$year}: " . $e->getMessage());
             }
 
             if ($response->json('status') !== 'ok' || !is_array($response->json('data'))) {
-                $this->error("HR holidays API returned an unexpected response for {$year}.");
-                return self::FAILURE;
+                return $this->failSync("HR holidays API returned an unexpected response for {$year}.");
             }
 
             foreach ($response->json('data') as $item) {
@@ -120,15 +121,34 @@ class SyncHrHolidaysCommand extends Command
                 ->delete();
         });
 
-        $this->info(sprintf(
+        $message = sprintf(
             'HR holiday sync complete for %s: %d created, %d updated, %d removed.',
             implode(', ', $years),
             $created,
             $updated,
             $removed
-        ));
+        );
+        $this->recordSync(true, $message);
+        $this->info($message);
 
         return self::SUCCESS;
+    }
+
+    protected function failSync(string $message): int
+    {
+        $this->recordSync(false, $message);
+        $this->error($message);
+
+        return self::FAILURE;
+    }
+
+    protected function recordSync(bool $ok, string $message): void
+    {
+        Setting::set(self::LAST_SYNC_KEY, json_encode([
+            'at' => now()->toIso8601String(),
+            'ok' => $ok,
+            'message' => Str::limit($message, 300),
+        ]), 'late_work');
     }
 
     /**

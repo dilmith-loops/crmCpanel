@@ -3,6 +3,8 @@
 namespace App\Http\Controllers;
 
 use App\Models\Setting;
+use App\Console\Commands\SyncHrHolidaysCommand;
+use Illuminate\Support\Facades\Artisan;
 use Illuminate\Support\Facades\Validator;
 use App\Models\LateWorkRequest;
 use App\Models\SeniorManager;
@@ -1114,6 +1116,23 @@ class SettingController extends Controller
             ->with('success', $inHours
                 ? 'Weekday late work is now sent in hours.'
                 : 'Weekday late work is now sent as a time to report.')
+            ->with('section', 'late-work');
+    }
+
+    /**
+     * Pull the holiday calendar from the HR system now, instead of waiting for the hourly sync.
+     */
+    public function syncHrHolidays()
+    {
+        if (!auth()->user()->hasAdminPrivileges() && !auth()->user()->hasRole('IT Admin')) {
+            abort(403, 'Unauthorized action.');
+        }
+
+        $ok = Artisan::call('hr:sync-holidays') === 0;
+        $message = trim(Artisan::output()) ?: ($ok ? 'HR holiday sync complete.' : 'HR holiday sync failed.');
+
+        return redirect()->route('settings.index', ['section' => 'late-work'])
+            ->with($ok ? 'success' : 'error', $message)
             ->with('section', 'late-work');
     }
 
